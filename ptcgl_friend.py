@@ -76,6 +76,18 @@ def restore_cursor():
     ctypes.windll.user32.SystemParametersInfoW(0x0057, 0, None, 0)  # SPI_SETCURSORS
 
 
+KEY_UPS = (0x101, 0x105)          # WM_KEYUP, WM_SYSKEYUP
+MEDIA_KEYS = range(0xAD, 0xB8)    # volume mute/down/up, track and play keys
+
+
+def _passes_lock(vk, wparam):
+    """Physical keys the input lock lets through: every key release (a key
+    held when the lock started must still let go, or Windows treats it as
+    held - a volume key could keep turning the sound down), and the volume
+    and media keys (headphones' own buttons)."""
+    return wparam in KEY_UPS or vk in MEDIA_KEYS
+
+
 class InputBlocker:
     """Holds the player's own mouse and keyboard while the add-friend clicks
     run, so a stray click can't land mid-way. Low-level hooks drop physical
@@ -131,7 +143,7 @@ class InputBlocker:
         def on_key(code, wparam, lparam):
             if code == 0:
                 info = ctypes.cast(lparam, ctypes.POINTER(KBD)).contents
-                if not info.flags & 0x10:          # LLKHF_INJECTED: ours pass
+                if not info.flags & 0x10 and not _passes_lock(info.vkCode, wparam):   # injected: ours pass
                     if info.vkCode == 0x1B and wparam in (0x100, 0x104):  # Esc down
                         self.on_escape()
                     return 1

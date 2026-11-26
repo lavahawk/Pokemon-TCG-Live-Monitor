@@ -114,6 +114,15 @@ def test_accepting_closes_the_box_then_clicks_accept():
     assert a.clicks == [(0.040 * 1080, 0.1115 * 1080), (60.0, 230.0)], a.clicks
 
 
+def test_input_lock_lets_releases_and_volume_keys_through():
+    assert F._passes_lock(0x41, 0x101)          # A released: never left stuck
+    assert F._passes_lock(0x12, 0x105)          # Alt released
+    assert F._passes_lock(0xAD, 0x100)          # mute
+    assert F._passes_lock(0xAE, 0x100) and F._passes_lock(0xAF, 0x100)   # volume down / up
+    assert not F._passes_lock(0x41, 0x100)      # A pressed: still blocked
+    assert not F._passes_lock(0x1B, 0x100)      # Esc pressed: blocked (it cancels the add)
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in list(globals().items()):
