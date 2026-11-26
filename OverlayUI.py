@@ -1850,6 +1850,13 @@ class MinimalOverlay(QWidget):
                     notices.append(int(widget.winId()))
                     continue
                 ours.append(int(widget.winId()))
+            # The window you're using (the chat while you type) stays on top:
+            # pushing it under a notice every tick, while each click raised
+            # it again, made the two flash over each other (25 Nov 2026).
+            front = [h for h in ours if h == int(win32gui.GetForegroundWindow() or 0)]
+            if front:
+                ours = [h for h in ours if h not in front]
+                notices = notices + front
             keep_above_game(ours, game)
             if notices:
                 # Match / check-in notices: over the game and the HUD - or

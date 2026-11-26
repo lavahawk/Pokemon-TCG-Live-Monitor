@@ -700,12 +700,13 @@ class MatchReadyToast(QWidget):
         done = self.FLASH_STEPS - self._flash_left
         return abs(math.sin(done / 12.0 * math.pi))   # 0 -> 1 -> 0, three times
 
-    def notify(self, title, sub, done=False):
-        """done: checked in (flashes yellow); otherwise a round waiting (blue)."""
+    def notify(self, title, sub, done=False, flash=None):
+        """done: checked in (yellow edge); otherwise a round waiting (blue).
+        flash: pulse yellow to catch the eye (default: when done)."""
         self.title.setText(title)
         self.sub.setText(sub)
         self.accent = QColor(249, 168, 37) if done else QColor(74, 159, 216)
-        if done:
+        if done if flash is None else flash:
             self._flash_left = self.FLASH_STEPS
             self._flash_timer.start()
         self.adjustSize()
@@ -1603,7 +1604,7 @@ class LimitlessDashboardManager(QObject):
             _limitless_log(f"Reported game {pending['game']} as a {word} on Limitless.")
             self.match_toast.notify(f"Reported game {pending['game']} as a {word}",
                                     f"vs {pending['opponent']}" if pending.get("opponent") else "Limitless",
-                                    done=True)
+                                    done=True, flash=False)   # just news: no pulsing
             return
         if time.time() < pending.get("deadline", 0):
             try:
