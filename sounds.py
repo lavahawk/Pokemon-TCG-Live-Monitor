@@ -6,9 +6,15 @@ Settings (.app_settings.json):
   import_sound          one of SOUNDS keys (default "chime")
   import_sound_volume   0-100  (default 60)
 
-Every sound except the "ding" key (ding.mp3, played with pygame) is
-synthesised, so there is nothing to ship or lose. No Qt here: the monitor
-imports it.
+Every sound except the "ding" key (ding.wav, a recording) is synthesised,
+so there is nothing to ship or lose. No Qt here: the monitor imports it.
+
+Everything plays through winsound.PlaySound, which opens the speakers, plays
+and lets go. (pygame's mixer kept the default device open for good after the
+first sound; on Bluetooth headphones that holds them in stereo mode and cuts
+the headset audio of a Discord call.) And while a call app has the mic open,
+sounds are skipped altogether, since even a short one can make Windows flip
+the headphones out of call mode.
 
 The keys are what .app_settings.json stores, so they never change; only the
 labels do. Since 2.10 the "chime" key (two notes) is labelled Ding and is the
@@ -21,7 +27,7 @@ import struct
 import threading
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DING_FILE = os.path.join(BASE_DIR, "ding.mp3")
+DING_FILE = os.path.join(BASE_DIR, "ding.wav")
 RATE = 44100
 
 # key (stored, never renamed) -> label shown in Settings → Sound
@@ -157,19 +163,118 @@ def wav_bytes(key, volume=DEFAULT_VOLUME):
     return _cache[cache_key]
 
 
-def _play_blocking(key, volume):
-    if key == "ding":
-        import pygame
-        if not pygame.mixer.get_init():
-            pygame.mixer.init()
-        sound = pygame.mixer.Sound(DING_FILE)
-        sound.set_volume(max(0, min(100, int(volume))) / 100.0)
-        sound.play()
+def scaled_wav(data, volume):
+    """A 16-bit PCM WAV with its samples scaled to volume (0-100)."""
+    import array
+    volume = max(0, min(100, int(volume)))
+    at = data.find(b"data")
+    if at < 0 or volume == 100:
+        return data
+    samples = array.array("h", data[at + 8:at + 8 + struct.unpack("<I", data[at + 4:at + 8])[0]])
+    gain = volume / 100.0
+    for i, s in enumerate(samples):
+        samples[i] = int(s * gain)
+    return data[:at + 8] + samples.tobytes()
+
+
+def ding_wav(volume=DEFAULT_VOLUME):
+    """The recorded ding at volume, or None when the file is missing."""
+    cache_key = ("ding-file", max(0, min(100, int(volume))))
+    if cache_key not in _cache:
+        try:
+            with open(DING_FILE, "rb") as fh:
+                _cache[cache_key] = scaled_wav(fh.read(), volume)
+        except OSError:
+            return None
+    return _cache[cache_key]
+
+
+# Apps whose open mic means a voice call. Only these count: tools like NVIDIA
+# Broadcast or a voice assistant keep the mic open all day.
+CALL_APPS = ("discord", "teams", "ms-teams", "zoom", "slack", "skype", "whatsapp",
+             "telegram", "signal", "webex", "ciscocollabhost", "mumble", "teamspeak",
+             "ts3client_win64", "guilded", "element", "lync")
+_MIC_KEY = (r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager"
+            r"\ConsentStore\microphone")
+
+
+def _mic_holders():
+    """[(registry name, is packaged)] of apps Windows says have the mic open now."""
+    import winreg
+    found = []
+
+    def walk(path, packaged):
+        try:
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, path)
+        except OSError:
+            return
+        with key:
+            i = 0
+            while True:
+                try:
+                    name = winreg.EnumKey(key, i)
+                except OSError:
+                    break
+                i += 1
+                if name == "NonPackaged":
+                    walk(path + r"\NonPackaged", False)
+                    continue
+                try:
+                    with winreg.OpenKey(key, name) as sub:
+                        start = winreg.QueryValueEx(sub, "LastUsedTimeStart")[0]
+                        stop = winreg.QueryValueEx(sub, "LastUsedTimeStop")[0]
+                except OSError:
+                    continue
+                if start and not stop:
+                    found.append((name, packaged))
+    walk(_MIC_KEY, True)
+    return found
+
+
+def _is_call_app(name):
+    """name: an exe path with # for \\ (desktop apps) or a Store package name."""
+    low = name.lower()
+    base = os.path.splitext(low.replace("#", "\\").rsplit("\\", 1)[-1])[0]
+    return base.startswith(CALL_APPS) or any(
+        app in low for app in ("microsoftteams", "msteams", "whatsapp", "telegram", "zoom"))
+
+
+def in_call(holders=None, running=None):
+    """True while a call app (Discord, Teams, Zoom...) has the mic open.
+
+    Windows leaves "open" behind for apps that crashed or were updated (old
+    Discord folders), so a desktop app only counts while that exact exe runs.
+    """
+    try:
+        holders = _mic_holders() if holders is None else holders
+        calls = [(n, packaged) for n, packaged in holders if _is_call_app(n)]
+        if not calls:
+            return False
+        if running is None:
+            import psutil
+            running = set()
+            for proc in psutil.process_iter(["exe"]):
+                exe = proc.info.get("exe")
+                if exe:
+                    running.add(os.path.normcase(exe))
+        for name, packaged in calls:
+            if packaged or os.path.normcase(name.replace("#", "\\")) in running:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def play_wav(data):
+    """Play WAV bytes and let the speakers go. Blocks; skipped during a call."""
+    if not data or in_call():
         return
-    data = wav_bytes(key, volume)
-    if data:
-        import winsound
-        winsound.PlaySound(data, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+    import winsound
+    winsound.PlaySound(data, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+
+
+def _play_blocking(key, volume):
+    play_wav(ding_wav(volume) if key == "ding" else wav_bytes(key, volume))
 
 
 def play(key=None, volume=None):

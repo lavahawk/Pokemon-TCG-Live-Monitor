@@ -86,7 +86,7 @@ card_usage.py
 # Data and assets
 screen_regions.json
 icon.ico
-ding.mp3
+ding.wav
 adblock_hosts.txt
 button_templates\battle_log.png
 button_templates\battle_log_export.png

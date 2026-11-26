@@ -266,8 +266,8 @@ def chime_wav():
 def play_chime():
     def _play():
         try:
-            import winsound
-            winsound.PlaySound(chime_wav(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+            import sounds
+            sounds.play_wav(chime_wav())   # skipped during a Discord/Teams call
         except Exception:
             pass
     threading.Thread(target=_play, daemon=True).start()

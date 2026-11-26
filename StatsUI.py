@@ -197,14 +197,9 @@ import html
 import json
 import shutil
 import time
+import sounds
 import startup_utils
 import weakref
-
-try:
-    import pygame
-    PYGAME_AVAILABLE = True
-except ImportError:
-    PYGAME_AVAILABLE = False
 
 
 def _short_day(value):
@@ -329,7 +324,6 @@ def _limitless_log(message):
             handle.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {message}\n")
     except Exception:
         pass
-LIMITLESS_SOUND_FILE = os.path.join(BASE_DIR, "ding.mp3")
 BATTLE_MGMT_LIMIT = 50  # rows in Settings → Battle Database
 SETTINGS_TAB = "Settings"
 # Old tab names still in saved tab orders, restart notes and other windows' calls.
@@ -605,20 +599,10 @@ def _play_limitless_notification_sound():
     if now - _last_limitless_sound[0] < LIMITLESS_SOUND_GAP_S:
         return
     _last_limitless_sound[0] = now
-    try:
-        if PYGAME_AVAILABLE and os.path.exists(LIMITLESS_SOUND_FILE):
-            if not pygame.mixer.get_init():
-                pygame.mixer.init()
-            sound = pygame.mixer.Sound(LIMITLESS_SOUND_FILE)
-            sound.play()
-            return
-    except Exception:
-        pass
-
-    try:
-        QApplication.beep()
-    except Exception:
-        pass
+    # winsound via sounds.py: lets the speakers go after, and stays quiet
+    # during a Discord/Teams call (pygame held Bluetooth headphones in
+    # stereo mode and cut the call's audio)
+    sounds.play("ding", 100)
 
 
 def _list_or_link(text):
