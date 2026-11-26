@@ -1692,7 +1692,13 @@ class MinimalOverlay(QWidget):
                 with open(pid_file, 'r') as f:
                     content = f.read().strip()
                 pid = int(content.split()[0]) if content else 0
-                monitor_running = self._is_monitor_pid(pid) if pid else False
+                # Follow the monitor this HUD started under: a restarted
+                # monitor writes its own pid here and opens its own HUD, and
+                # this one must close rather than stay frozen beside it.
+                if pid and getattr(self, "_monitor_pid", None) is None:
+                    self._monitor_pid = pid
+                own = getattr(self, "_monitor_pid", None) or pid
+                monitor_running = self._is_monitor_pid(own) if own else False
 
             if not monitor_running and self.parent_monitor_running:
                 _dbg("Monitor PID gone - quitting overlay")
