@@ -19,6 +19,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#e8c547">
 <title>decklist · PTCGL Monitor</title>
+<link rel="preconnect" href="https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com">
+<link rel="preload" href="cards_v1.txt" as="fetch" crossorigin>
 <style>
   :root { --bg: #0c0d0f; --fg: #d8dbe0; --dim: #6c7380; --rule: #23262c; --accent: #e8c547; --ok: #8fd18f;
           --bad: #ef8f8f; --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace; }
@@ -29,19 +31,15 @@
   #theme::before, #theme::after { content: none; }
   * { box-sizing: border-box; }
   html { background: var(--bg); }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.6 var(--mono); }
   main { max-width: 760px; margin: 0 auto; padding: 18px 16px 48px; }
   a { color: inherit; }
   header { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; white-space: nowrap; }
   header .brand { text-decoration: none; display: block; flex: 1; min-width: 0; overflow: hidden; }
   /* logo: banner letters in block characters over a field of stray ASCII; a yellow beam sweeps across */
-  .logo { margin: 0; font: 4.2px/1 var(--mono); letter-spacing: 0; white-space: pre; user-select: none;
-          height: 7em; overflow: hidden; color: var(--fg); }
-  .logo .y { color: var(--accent); }
-  .logo .yd { color: var(--accent); opacity: .5; }
-  .logo .w { color: #fff6cf; }
-  .logo .r { color: var(--rule); }
-  .logo .d { color: var(--dim); }
+  /* drawn on a canvas, cell by cell, so it looks the same with every font and phone */
+  .logo { display: block; user-select: none; }
   header nav a { color: var(--dim); text-decoration: none; margin-left: 14px; }
   header nav a:hover { color: var(--fg); }
   .rule { color: var(--rule); overflow: hidden; white-space: nowrap; user-select: none; }
@@ -63,10 +61,8 @@
   .row .n { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; }
   .row .n::after { content: " ............................................................"; color: var(--rule); }
   .row .s { color: var(--dim); flex: none; }
-  .head { margin-top: 14px; color: var(--dim); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; margin-top: 22px;
-          opacity: 0; transition: opacity .6s ease; }
-  .grid.on { opacity: 1; }
+  .head { margin-top: 14px; color: var(--dim); white-space: nowrap; overflow: hidden; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; margin-top: 18px; }
   .card { position: relative; aspect-ratio: 63 / 88; background: var(--rule); border-radius: 4px; overflow: hidden;
           cursor: zoom-in; transition: transform .12s ease; }
   .card:hover { transform: translateY(-2px); }
@@ -82,20 +78,27 @@
   .zoom.on img { transform: none; }
   .zoom .cap { color: #d8dbe0; text-align: center; cursor: default; }
   .zoom .cap a { color: #e8c547; }
-  .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .card img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .25s ease; }
+  .card img.in { opacity: 1; }
   .card b { position: absolute; right: 4px; bottom: 4px; min-width: 22px; padding: 0 5px; text-align: center;
             background: rgba(12,13,15,.86); color: #fff; border-radius: 3px; font-weight: 700; }
   .card i { position: absolute; inset: 6px; font-style: normal; font-size: 11px; color: var(--dim); }
   footer { margin-top: 30px; color: var(--dim); }
   .cursor::after { content: "▍"; color: var(--accent); animation: blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
-  @media (max-width: 480px) { header nav a:first-child { display: none; } h1 { font-size: 19px; } }
+  @media (max-width: 560px) {
+    header { flex-direction: column; align-items: stretch; gap: 8px; }
+    header .brand { flex: none; }
+    header nav { display: flex; gap: 14px; }
+    header nav a, #theme { margin-left: 0; }
+    h1 { font-size: 19px; }
+  }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <a class="brand" href="https://github.com/lavahawk/Pokemon-TCG-Live-Monitor#readme" aria-label="PTCGL Monitor"><pre class="logo" id="logo" aria-hidden="true">PTCGL MONITOR</pre></a>
+    <a class="brand" href="https://github.com/lavahawk/Pokemon-TCG-Live-Monitor#readme" aria-label="PTCGL Monitor"><canvas class="logo" id="logo" aria-hidden="true"></canvas></a>
     <nav><a href="https://github.com/lavahawk/Pokemon-TCG-Live-Monitor#readme">about</a><a href="https://github.com/lavahawk/Pokemon-TCG-Live-Monitor/releases/latest">get the app</a><button id="theme" title="Switch light / dark">light</button></nav>
   </header>
   <div class="rule" aria-hidden="true">────────────────────────────────────────────────────────────────────────────────────────────────────────</div>
@@ -110,8 +113,8 @@
     <button id="limitless">view on limitless ↗</button>
   </div>
   <div class="t dim" id="note"></div>
-  <div class="list" id="list"></div>
   <div class="grid" id="grid" aria-label="Cards"></div>
+  <div class="list" id="list"></div>
   <footer class="t">the list lives in the link. nothing is stored or sent anywhere.</footer>
   <form id="imggen" method="post" action="https://limitlesstcg.com/tools/imggen" target="_blank" hidden>
     <input type="hidden" name="_token" value=""><input type="hidden" name="input" id="imggen-input">
@@ -212,7 +215,7 @@ function render(sections, name) {
   document.title = (name || "shared deck") + " · decklist";
   $("counts").textContent = SECTIONS.map((s, i) =>
     `${sections[i].reduce((n, c) => n + c.qty, 0)} ${s.toLowerCase()}`).join(" · ") + ` · ${total} cards`;
-  const list = $("list"), grid = $("grid");
+  const list = $("list"), grid = $("grid"), imgs = [];
   SECTIONS.forEach((title, i) => {
     if (!sections[i].length) return;
     const count = sections[i].reduce((n, c) => n + c.qty, 0);
@@ -224,15 +227,37 @@ function render(sections, name) {
       list.append(row);
       const card = el("div", "card");
       card.onclick = () => zoomCard(c);
+      // The cards come first: fetched straight away, the first rows at high
+      // priority, Limitless's XS scan (15 KB) unless the screen is sharp
+      // enough to need the SM one (44 KB).
       const img = new Image();
-      img.loading = "lazy";
+      const sm = cardImage(c.set, c.number);
+      img.decoding = "async";
+      if (imgs.length < 12) img.fetchPriority = "high";
       img.alt = `${c.qty} × ${pretty(c.name)} (${c.set} ${c.number})`;
-      img.src = cardImage(c.set, c.number);
-      img.onerror = () => { img.remove(); card.append(el("i", "", `${pretty(c.name)}\n${c.set} ${c.number}`)); };
+      img.sizes = "(max-width: 560px) 30vw, 110px";
+      img.srcset = `${sm.replace(/_SM\.png$/, "_XS.png")} 136w, ${sm} 274w`;
+      img.src = sm;
+      img.onload = () => img.classList.add("in");
+      img.onerror = () => {
+        if (img.srcset) { img.removeAttribute("srcset"); img.src = sm; return; }   // no XS scan: the SM one
+        img.remove(); card.append(el("i", "", `${pretty(c.name)}\n${c.set} ${c.number}`));
+      };
+      imgs.push(img);
       card.append(img, el("b", "", c.qty));
       grid.append(card);
     }
   });
+  return imgs;
+}
+
+// Wait for the card scans (at most `ms`), so the pictures land before the text types out.
+function imagesReady(imgs, ms) {
+  const each = imgs.filter(img => !img.complete).map(img => new Promise(r => {
+    img.addEventListener("load", r, { once: true });
+    img.addEventListener("error", r, { once: true });
+  }));
+  return Promise.race([Promise.all(each), new Promise(r => setTimeout(r, ms))]);
 }
 
 // ── logo: "PTCGL MONITOR" in a thin 5x6 pixel font drawn with block characters,
@@ -254,23 +279,43 @@ function startLogo() {
   const STRAY = "./\\|-_:;+*=~^`',<>[]{}()?!#%&$@";
   const SPARK = "#@%&$*+=";
   const hash = (a, b, c) => { const v = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return v - Math.floor(v); };
-  let cols = W + 2;
-  const fit = () => {  // small letters (4.2px at most)
-    const room = pre.parentElement.clientWidth;
-    const size = Math.min(4.2, Math.floor(room / ((W + 2) * 0.6) * 10) / 10);
-    pre.style.fontSize = size + "px";
-    cols = W + 6;  // the grain stays just around the name
+  // A canvas, not text: phone fonts draw the block characters at other
+  // widths (or not at all), which broke the letters on mobile.
+  const cols = W + 6;  // the grain stays just around the name
+  const CELL_H = 1 / 0.6;  // a cell is a monospace character: 0.6 wide, 1 tall
+  const ctx = pre.getContext("2d");
+  let cw = 2.52;
+  const fit = () => {  // as wide as there's room for, 2.52 px a cell at most (the old 4.2px text)
+    const room = pre.parentElement.clientWidth || 300;
+    cw = Math.min(2.52, room / cols);
+    const dpr = window.devicePixelRatio || 1;
+    pre.style.width = cols * cw + "px";
+    pre.style.height = ROWS * cw * CELL_H + "px";
+    pre.width = Math.round(cols * cw * dpr);
+    pre.height = Math.round(ROWS * cw * CELL_H * dpr);
+    ctx.setTransform(pre.width / cols, 0, 0, pre.height / ROWS, 0, 0);   // 1 unit = 1 cell
+    if (lastT !== null) draw(lastT);
   };
+  let lastT = null;
   const draw = t => {
+    lastT = t;
+    const css = getComputedStyle(document.documentElement);
+    const color = { null: css.getPropertyValue("--fg"), y: css.getPropertyValue("--accent"),
+                    yd: css.getPropertyValue("--accent"), w: "#fff6cf", d: css.getPropertyValue("--dim") };
     const period = 3.4, beam = ((t % period) / period) * (cols + 40) - 20;
-    let html = "";
+    ctx.clearRect(0, 0, cols, ROWS);
     for (let y = 0; y < ROWS; y++) {
-      let run = "", cls = null;
+      let sx = 0;
       const put = (c, k) => {
-        if (k !== cls) { if (run) html += cls ? `<span class="${cls}">${run}</span>` : run; run = ""; cls = k; }
-        run += c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === "&" ? "&amp;" : c;
+        if (c !== " ") {
+          ctx.globalAlpha = k === "yd" ? 0.5 : 1;
+          ctx.fillStyle = color[k] || color.null;
+          if (c === "█") ctx.fillRect(sx, y, 1.02, 1.02);   // a hair over: no seams between cells
+          else if (c === "░") { ctx.globalAlpha *= 0.45; ctx.fillRect(sx, y, 1.02, 1.02); }
+          else ctx.fillRect(sx + 0.3, y + 0.3, 0.4, 0.4);   // stray ASCII: a speck at this size
+        }
       };
-      for (let sx = 0; sx < cols; sx++) {
+      for (; sx < cols; sx++) {
         const d = Math.abs(sx - beam - (y - 3) * 2.6);  // slanted beam
         const flick = Math.floor(t * 9 + hash(sx, y, 3) * 9);
         if (ink(sx, y)) {
@@ -285,13 +330,11 @@ function startLogo() {
           const dense = sx < W + 4 ? 0.2 : 0.26;
           if (hash(sx, y, slow) < dense || d < 2.2 && hash(sx, y, flick) < 0.35) {
             put(STRAY[Math.floor(hash(sx, y, slow + 7) * STRAY.length)], d < 2 ? "y" : d < 6 ? "yd" : "d");
-          } else put(" ", cls);
+          } else put(" ", null);
         }
       }
-      if (run) html += cls ? `<span class="${cls}">${run}</span>` : run;
-      if (y < ROWS - 1) html += "\n";
     }
-    pre.innerHTML = html;
+    ctx.globalAlpha = 1;
   };
   fit();
   addEventListener("resize", fit);
@@ -337,10 +380,11 @@ function zoomCard(c) {
   requestAnimationFrame(() => box.classList.add("on"));
 }
 
-// Top-down typing: every .t line types out in order (skipped for reduced motion).
-async function typeIn() {
+// Top-down typing: every .t line types out in order (skipped for reduced
+// motion). Hides the lines now; the returned function types them.
+function prepareTyping() {
   const lines = [...document.querySelectorAll(".t")].filter(n => n.offsetParent !== null || n.tagName === "FOOTER");
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return async () => {};
   const jobs = lines.map(node => {
     const parts = [];
     const walk = n => n.nodeType === 3 ? parts.push([n, n.textContent]) : n.childNodes.forEach(walk);
@@ -349,20 +393,23 @@ async function typeIn() {
     return { node, parts };
   });
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  for (const job of jobs) {
-    job.node.style.visibility = "";
-    if (job.node.classList.contains("row")) {
-      await sleep(30);  // list rows: one at a time, top to bottom
-      continue;
+  return async () => {
+    for (const job of jobs) {
+      job.node.style.visibility = "";
+      if (job.node.classList.contains("row")) {
+        await sleep(8);  // list rows: one at a time, top to bottom
+        continue;
+      }
+      job.parts.forEach(([n]) => { n.textContent = ""; });
+      job.node.classList.add("cursor");
+      for (const [n, text] of job.parts) {
+        for (let i = 0; i < text.length; i += 3) { n.textContent = text.slice(0, i + 3); await sleep(10); }
+        n.textContent = text;
+      }
+      job.node.classList.remove("cursor");
+      await sleep(20);
     }
-    job.parts.forEach(([n]) => { n.textContent = ""; });
-    job.node.classList.add("cursor");
-    for (const [n, text] of job.parts) {
-      for (let i = 0; i < text.length; i++) { n.textContent = text.slice(0, i + 1); await sleep(12); }
-    }
-    job.node.classList.remove("cursor");
-    await sleep(60);
-  }
+  };
 }
 
 async function copyList(text) {
@@ -395,7 +442,7 @@ function openApp(url) {
     const table = tableText.split(/\r?\n/).filter(l => l.trim() && !l.startsWith("#"));
     const sections = await decode(token, table);
     const text = exportText(sections);
-    render(sections, name);
+    const imgs = render(sections, name);
     $("actions").hidden = false;
     const appUrl = "ptcglmonitor://d#" + hash;
     $("open").href = appUrl;
@@ -410,8 +457,9 @@ function openApp(url) {
     if (await copyList(text)) {
       note.innerHTML = '<span class="ok">list copied.</span> in pokémon tcg live: decks → create a deck → import';
     }
-    await typeIn();
-    $("grid").classList.add("on");
+    const typing = prepareTyping();   // the text waits, hidden, while the cards load
+    await imagesReady(imgs, 1200);
+    await typing();
   } catch (err) {
     $("name").textContent = "can't open this deck";
     note.className = "bad";
@@ -427,6 +475,7 @@ function openApp(url) {
   apply(light);
   btn.onclick = () => {
     light = !light; apply(light);
+    dispatchEvent(new Event("resize"));   // the canvas logo redraws in the new colours
     try { localStorage.setItem("theme", light ? "light" : "dark"); } catch (e) {}
   };
 })();
