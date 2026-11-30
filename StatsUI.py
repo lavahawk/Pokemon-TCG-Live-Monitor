@@ -592,6 +592,7 @@ def _dash_find_all(node, *, type_name=None, class_contains=None):
 
 _last_limitless_sound = [0.0]
 LIMITLESS_SOUND_GAP_S = 20   # a new round and its check-in share one ding
+REPORT_RETRY_MS = 4000       # a report that found no button: reload, wait this, try once more
 
 
 def _play_limitless_notification_sound():
@@ -1578,6 +1579,21 @@ class LimitlessDashboardManager(QObject):
         except Exception:
             out = {}
         if not out.get("ok"):
+            if not pending.get("retried") and self.chat_page is not None:
+                # The match page wasn't ready (25 Nov: just back from a
+                # reboot, "game 1 is not on the page"): reload, try once more.
+                pending["retried"] = True
+                _limitless_log(f"Report: {out.get('why') or 'no click'}; reloading the match page to try again.")
+                try:
+                    self.chat_page.triggerAction(QWebEnginePage.WebAction.Reload)
+                except Exception:
+                    pass
+
+                def again(pending=pending):
+                    self._report_pending = pending
+                    self._report_chosen(pending.get("result"))
+                QTimer.singleShot(REPORT_RETRY_MS, again)
+                return
             self._report_failed(pending, out.get("why") or "the page didn't take the click")
             return
         if out.get("game"):
@@ -2589,7 +2605,12 @@ class LimitlessDashboardManager(QObject):
             # Pokémon TCG Live knows them by their screen name, not their
             # Limitless name.
             url = normalized.get("url") or self.chat_target_url
-            if normalized.get("screen_name"):
+            if normalized["match_done"]:
+                # A finished match (the page reloading onto last round's)
+                # doesn't put its opponent on the clipboard: on 25 Nov it
+                # replaced the new round's name 3 s after it was copied.
+                pass
+            elif normalized.get("screen_name"):
                 self._on_opponent_known(normalized["screen_name"], url)
             elif url and getattr(self, "_screen_name_wait", None) != url:
                 # Not on the page yet: give it a moment, then fall back to
@@ -2599,8 +2620,8 @@ class LimitlessDashboardManager(QObject):
 
                 def later(url=url, fallback=fallback, tries=[0]):
                     state = self.last_chat_state or {}
-                    if state.get("url") != url:
-                        return  # another match by now
+                    if state.get("url") != url or state.get("match_done"):
+                        return  # another match by now, or this one is over
                     if state.get("screen_name"):
                         self._on_opponent_known(state["screen_name"], url)
                         return

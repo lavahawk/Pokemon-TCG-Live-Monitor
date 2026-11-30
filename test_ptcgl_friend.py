@@ -114,6 +114,23 @@ def test_accepting_closes_the_box_then_clicks_accept():
     assert a.clicks == [(0.040 * 1080, 0.1115 * 1080), (60.0, 230.0)], a.clicks
 
 
+def _full_height(strip_file):
+    """A fixture's top strip (10 % of the window) back on a window-sized canvas."""
+    import cv2
+    import numpy as np
+    strip = cv2.imread(os.path.join(os.path.dirname(REQUEST_SHOT), strip_file))
+    canvas = np.full((strip.shape[0] * 10, strip.shape[1], 3), 90, np.uint8)
+    canvas[:strip.shape[0]] = strip
+    return canvas
+
+
+def test_menu_bar_check_skips_the_ocr_during_a_battle():
+    """The PROFILE OCR (~2 s of CPU) ran every second through whole battles
+    while a friend add waited; the nav bar check keeps it for the menus."""
+    assert F.menu_bar_visible(_full_height("menu_top_strip.png"))
+    assert not F.menu_bar_visible(_full_height("battle_top_strip.png"))
+
+
 def test_input_lock_lets_releases_and_volume_keys_through():
     assert F._passes_lock(0x41, 0x101)          # A released: never left stuck
     assert F._passes_lock(0x12, 0x105)          # Alt released

@@ -673,6 +673,93 @@ def _read_line(img):
     return text, sum(w[1] for w in words) / len(words)
 
 
+SPACE_GAP_OF_KNOWN = 0.85   # a missed space is at least this share of the narrowest space read
+
+
+def _respace(img, text):
+    """Put back spaces Tesseract dropped. It judges spaces over the letters'
+    full height, where a descender curling left fills the gap: "mind her
+    jack" came back "mind herjack" (29 Nov 2026), the j's tail under the r.
+    Measured between the x-height line and the baseline instead (no tails,
+    no dots), a space is plain to see. Only adds spaces, never removes."""
+    if len(np.unique(img)) > 2:   # the soft grey variant: black and white first
+        img = cv2.threshold(img, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[1]
+    try:
+        boxes = pytesseract.image_to_boxes(img, config="--oem 1 --psm 7")
+    except Exception:
+        return text
+    h = img.shape[0]
+    chars = []
+    for line in boxes.splitlines():
+        parts = line.split(" ")
+        if len(parts) >= 5 and parts[0]:
+            x1, y1, x2, y2 = (int(v) for v in parts[1:5])
+            chars.append((parts[0], x1, h - y2, x2, h - y1))   # char, left, top, right, bottom
+    # The line reader may have dropped specks or other text on the row: find
+    # the name as one run of the boxes.
+    start = "".join(c[0] for c in chars).find(text.replace(" ", ""))
+    if start < 0 or len(text.replace(" ", "")) < 3:
+        return text   # the boxes don't line up with the text: leave it
+    chars = chars[start:start + len(text.replace(" ", ""))]
+    # (Tesseract's LSTM boxes are loose - they overlap their neighbours - so
+    # they only say roughly where each letter is; the gaps come from the
+    # image's own blank columns.)
+    descenders = set("gjpqy,;")
+    baseline = int(np.median([c[4] for c in chars if c[0] not in descenders] or [c[4] for c in chars]))
+    top = int(min(c[2] for c in chars))
+    if baseline - top < 6:
+        return text
+    # Down to just above the baseline: no tails (the j), while the arches of
+    # n, m, h still close their counters, so only real gaps show up blank.
+    ink = (img[top:max(top + 1, baseline - 1)] < 128).any(axis=0)
+    cols = np.nonzero(ink)[0]
+    if not len(cols):
+        return text
+    runs, x = [], int(cols[0])   # blank runs between the first and last ink: (start, end)
+    while x <= cols[-1]:
+        if not ink[x]:
+            end = x
+            while end + 1 <= cols[-1] and not ink[end + 1]:
+                end += 1
+            runs.append((x, end))
+            x = end + 1
+        else:
+            x += 1
+    centres = [(c[1] + c[3]) / 2.0 for c in chars]
+
+    def gap(i):   # widest blank run between letters i and i+1
+        widths = [e - s + 1 for s, e in runs if centres[i] < (s + e) / 2.0 < centres[i + 1]]
+        return max(widths) if widths else 0
+
+    pairs, spaced, n = [], set(), 0   # spaced: pairs that already have a space in the text
+    for ch in text:
+        if ch == " ":
+            spaced.add(n - 1)
+        else:
+            n += 1
+    pairs = [gap(i) for i in range(len(chars) - 1)]
+    inner = [g for i, g in enumerate(pairs) if i not in spaced]
+    known = [g for i, g in enumerate(pairs) if i in spaced]
+    if not inner:
+        return text
+    usual = float(np.median(inner))
+    # As wide as the spaces already found (a missed one measured the same,
+    # 13 px to 13; letters that merely sit apart, like "i l", ~0.65 of one),
+    # else three letter gaps.
+    if known:
+        need = max(SPACE_GAP_OF_KNOWN * min(known), 2.0 * usual, 3.0)
+    else:
+        need = max(3.0 * usual, 6.0)
+    out, at = [], 0
+    for ch in text:
+        if ch != " ":
+            if out and out[-1] != " " and at > 0 and (at - 1) not in spaced and pairs[at - 1] >= need:
+                out.append(" ")
+            at += 1
+        out.append(ch)
+    return "".join(out)
+
+
 def _looks_like_name(text):
     """At least 3 letters/digits, and mostly letters/digits (junk is symbols)."""
     alnum = sum(ch.isalnum() for ch in text)
@@ -715,8 +802,9 @@ def read_deck_name_image(image):
     # Every pass votes for what it read, weighted by its confidence: thin
     # text can give one confident misread ("Dritt" 78) next to several
     # agreeing right reads ("Drill 3" 65, 86, 88), and the agreement wins.
-    votes, best_conf = {}, {}
-    for variant in _deck_name_variants(gray):
+    votes, best_conf, best_img = {}, {}, {}
+    variants = list(_deck_name_variants(gray))   # cheap; the reads are the slow part
+    for variant in variants:
         try:
             text, conf = _read_line(variant)
         except Exception:
@@ -724,16 +812,29 @@ def read_deck_name_image(image):
         if not _looks_like_name(text):
             continue
         if conf >= 88 and not votes:   # the first pass is sure: the others won't do better
-            return text, conf
+            return _respace_agreed(text, [variant] + [v for v in variants if v is not variant]), conf
         votes[text] = votes.get(text, 0.0) + max(conf, 0.0)
-        best_conf[text] = max(best_conf.get(text, -1.0), conf)
+        if conf > best_conf.get(text, -1.0):
+            best_conf[text], best_img[text] = conf, variant
     if not votes:
         return None, -1.0
     text = max(votes, key=votes.get)
     conf = best_conf[text]
     if conf < DECK_MIN_CONF:
         return None, conf
-    return text, conf
+    return _respace_agreed(text, [best_img[text]] + [v for v in variants if v is not best_img[text]]), conf
+
+
+def _respace_agreed(text, images, tries=4):
+    """_respace, trusted once two of the image variants put the same space back."""
+    seen = []
+    for img in images[:tries]:
+        fixed = _respace(img, text)
+        if fixed != text:
+            if fixed in seen:
+                return fixed
+            seen.append(fixed)
+    return text
 
 
 def read_rank_confirmed(detector, last_accepted=None, reads=2, delay=1.0, big_jump=100, debug=False):
@@ -773,6 +874,13 @@ def snap_deck_name(raw_name, known_names, cutoff=0.82):
     known = [k for k in (known_names or []) if k]
     if cleaned in known:
         return cleaned
+    # Only the spaces differ: OCR drops spaces, it doesn't invent them, so
+    # the spelling with more of them is the real one ("mind herjack" was
+    # saved before the space fix; "mind her jack" read now is right).
+    bare = cleaned.replace(" ", "").casefold()
+    same = [k for k in known if k.replace(" ", "").casefold() == bare]
+    if same:
+        return max(same + [cleaned], key=lambda k: k.count(" "))
     lower_map = {k.casefold(): k for k in known}
     matches = difflib.get_close_matches(cleaned.casefold(), list(lower_map.keys()), n=1, cutoff=cutoff)
     return lower_map[matches[0]] if matches else cleaned

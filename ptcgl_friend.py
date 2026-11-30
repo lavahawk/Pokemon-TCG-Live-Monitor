@@ -31,6 +31,17 @@ UI_CACHE_FILE = os.path.join(BASE_DIR, ".friend_ui.json")
 WAIT_MENU_S = 15 * 60   # a game of the match may still be running
 MENU_SETTLE_S = 0.6     # the game in front this long before the menu is read (was 1.5)
 MENU_POLL_S = 0.4       # how often to look for the main menu (was 1 s)
+MENU_IDLE_POLL_S = 1.5  # ...while it's clearly not a menu (a battle): a cheap look, less often
+MENU_BAR_DARK = 0.5     # share of near-black pixels in the top strip on a menu (~0.8; battle ~0.1)
+
+
+def menu_bar_visible(image):
+    """Is the menus' black nav bar (HOME, DECKS, PROFILE…) across the top of
+    this game capture (BGR)? A few microseconds, so the expensive OCR only
+    runs once it is: the battle board up there is art, not a black bar."""
+    h = image.shape[0]
+    strip = image[int(0.005 * h):max(int(0.06 * h), int(0.005 * h) + 1)]
+    return bool(strip.size) and float((strip.max(axis=2) < 45).mean()) >= MENU_BAR_DARK
 WHOLE = (0.0, 0.0, 1.0, 1.0)
 # The friends list / add-friend panel slides in from the left edge, below the
 # nav bar ("ENTER SCREEN NAME" box on top, SEND under it).
@@ -292,16 +303,25 @@ class FriendAdder(PTCGLImporter):
         told = False
         front_since = None
         while time.time() < deadline:
-            self._check()
+            # Esc here is the player using the game (it cancelled the add
+            # whenever a menu was closed with Esc during the wait); once the
+            # clicks run, the input lock takes Esc as stop.
+            self._check(esc=False)
+            pause = MENU_POLL_S
             if game_window.is_foreground(self.hwnd) and not user32.IsIconic(self.hwnd):
                 front_since = front_since or time.time()
                 if time.time() - front_since >= MENU_SETTLE_S:
                     try:
                         screen = Screen(self.hwnd)
-                        point = screen.find("PROFILE", NAV, deep=False)
-                        if point:
-                            self._menu = (screen, point)
-                            return
+                        # The OCR costs ~2 s of CPU: only once the menus' black
+                        # nav bar is up, never round after round over a battle.
+                        if not menu_bar_visible(screen.image):
+                            pause = MENU_IDLE_POLL_S
+                        else:
+                            point = screen.find("PROFILE", NAV, deep=False)
+                            if point:
+                                self._menu = (screen, point)
+                                return
                     except Exception:
                         pass
             else:
@@ -309,7 +329,7 @@ class FriendAdder(PTCGLImporter):
             if not told:
                 self._say(f"Will add {self.friend} as a friend once you're on the main menu.")
                 told = True
-            time.sleep(MENU_POLL_S)
+            time.sleep(pause)
         raise ImportStopped("Gave up adding the friend: the main menu never showed up.")
 
     @staticmethod

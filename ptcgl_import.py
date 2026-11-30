@@ -346,8 +346,10 @@ class PTCGLImporter:
     def _say(self, message):
         self.status(message)
 
-    def _check(self):
-        if user32.GetAsyncKeyState(0x1B) & 0x8000:  # Esc
+    def _check(self, esc=True):
+        """esc=False while only waiting (nothing clicked yet): Esc pressed in
+        the game for its own sake then (closing a menu) isn't a stop."""
+        if esc and user32.GetAsyncKeyState(0x1B) & 0x8000:  # Esc
             self.cancel.set()
         if self.cancel.is_set():
             raise ImportStopped("Stopped.")
