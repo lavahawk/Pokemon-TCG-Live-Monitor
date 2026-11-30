@@ -83,6 +83,25 @@ class ImportStopped(Exception):
     pass
 
 
+def _is_our_process(pid):
+    """This process, or another copy of the app's Python (the HUD, the
+    dashboard and the monitor run as separate processes)."""
+    if not pid:
+        return False
+    if pid == os.getpid():
+        return True
+    try:
+        import psutil
+        here = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
+        proc = psutil.Process(pid)
+        if os.path.basename(proc.exe()).lower() not in ("python.exe", "pythonw.exe"):
+            return False
+        # one of the app's scripts (not some other Python program)
+        return any(os.path.normcase(arg).startswith(here) for arg in proc.cmdline()[1:])
+    except Exception:
+        return False
+
+
 def _norm(text):
     return re.sub(r"[^A-Z0-9]", "", (text or "").upper())
 
@@ -105,6 +124,17 @@ class Screen:
         x, y = win32gui.ClientToScreen(hwnd, (0, 0))
         self.origin = (x, y)
         self.size = (w, h)
+        self._words = {}
+        # The game's own pixels first: right even with our windows (the
+        # opponent's decklist, the chat, notices) over the game, which in a
+        # screen grab hid PROFILE and kept the friend add waiting (Nov 2026).
+        shot, rect = game_window.capture_window(hwnd, reuse=False)
+        if shot is not None:
+            ox, oy = x - rect["left"], y - rect["top"]
+            if ox >= 0 and oy >= 0 and ox + w <= shot.width and oy + h <= shot.height:
+                rgb = np.asarray(shot.crop((ox, oy, ox + w, oy + h)))
+                self.image = np.ascontiguousarray(rgb[:, :, ::-1])  # BGR, like mss
+                return
         hidden = [hwnd_ for hwnd_ in list(_HIDE_FOR_CAPTURE) if user32.IsWindowVisible(hwnd_)]
         for hwnd_ in hidden:
             user32.ShowWindow(hwnd_, 0)  # SW_HIDE
@@ -346,8 +376,48 @@ class PTCGLImporter:
         if not game_window.is_foreground(self.hwnd):
             raise ImportStopped("Stopped: Pokémon TCG Live is no longer in front.")
         from AutoClicker import AutoClicker
-        AutoClicker.physical_click(screen.origin[0] + point[0], screen.origin[1] + point[1])
+        x, y = int(screen.origin[0] + point[0]), int(screen.origin[1] + point[1])
+        self._clear_click_point(x, y)
+        AutoClicker.physical_click(x, y)
         time.sleep(CLICK_SETTLE_S)
+
+    def _clear_click_point(self, x, y):
+        """The click goes through the real cursor, so it lands on whatever is
+        on top there. One of the app's own windows over that spot (the
+        opponent's decklist, the chat…) is hidden until restore_windows()."""
+        try:
+            import win32gui
+            import win32process
+            for _ in range(4):   # windows stacked on the same spot
+                under = win32gui.WindowFromPoint((x, y))
+                root = win32gui.GetAncestor(under, 2) if under else 0   # GA_ROOT
+                if not root or root == self.hwnd:
+                    return
+                if win32gui.GetWindowLong(root, -20) & 0x20:   # WS_EX_TRANSPARENT: clicks go through it
+                    return
+                _, pid = win32process.GetWindowThreadProcessId(root)
+                if not _is_our_process(pid):
+                    return
+                user32.ShowWindow(root, 0)   # SW_HIDE, no Qt involved (another thread)
+                self._hidden_windows.append(root)
+            time.sleep(0.05)   # let the compositor drop them
+        except Exception:
+            pass
+
+    @property
+    def _hidden_windows(self):
+        if not hasattr(self, "_hidden_list"):
+            self._hidden_list = []
+        return self._hidden_list
+
+    def restore_windows(self):
+        """Show the windows _clear_click_point hid, without taking the focus."""
+        for hwnd in reversed(self._hidden_windows):
+            try:
+                user32.ShowWindow(hwnd, 4)   # SW_SHOWNOACTIVATE
+            except Exception:
+                pass
+        self._hidden_windows.clear()
 
     def _wait_for(self, phrase, region, timeout=STEP_S, say=None):
         deadline = time.time() + timeout
@@ -537,3 +607,5 @@ class PTCGLImporter:
             return False, str(exc)
         except Exception as exc:  # never leave the user without an answer
             return False, f"Import failed: {exc}"
+        finally:
+            self.restore_windows()

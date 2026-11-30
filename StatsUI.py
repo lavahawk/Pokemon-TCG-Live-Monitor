@@ -5841,6 +5841,21 @@ class OpponentDeckWindow(GlassPanel):
         self.raise_()
         if activate:
             self.activateWindow()
+        else:
+            self._above_game()
+
+    def _above_game(self):
+        """Opened without the focus (the game keeps it), raise_() can't lift
+        it over the game: Windows won't let a background app put a window over
+        the one in front, so it opened behind and you had to minimize the game
+        to see it. Slot it in right above the game instead, as the HUD does."""
+        try:
+            import game_window
+            game = game_window.find_game_hwnd()
+            if game and not game_window.is_above(int(self.winId()), game):
+                game_window.keep_above_game([int(self.winId())], game, own=False)
+        except Exception:
+            pass
 
     def _fetch_images(self):
         from PySide6.QtNetwork import QNetworkRequest

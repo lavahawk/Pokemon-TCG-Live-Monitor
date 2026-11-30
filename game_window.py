@@ -259,18 +259,19 @@ _window_shot = {"hwnd": None, "at": 0.0, "image": None, "rect": None}
 WINDOW_SHOT_REUSE_S = 0.25   # one capture serves the several reads of one check
 
 
-def capture_window(hwnd):
+def capture_window(hwnd, reuse=True):
     """The game window's own pixels, even when other windows cover it, as
     (PIL image, its GetWindowRect dict) - or (None, None) if Windows can't
     give them (minimized, or the capture came back blank). Our HUD isn't in
     it, so it never confuses the OCR either. A capture is reused for
-    WINDOW_SHOT_REUSE_S."""
+    WINDOW_SHOT_REUSE_S (reuse=False: always a new one, e.g. right after a
+    click)."""
     if not WIN32_AVAILABLE or not hwnd:
         return None, None
     import time
     now = time.time()
     shot = _window_shot
-    if shot["hwnd"] == hwnd and now - shot["at"] < WINDOW_SHOT_REUSE_S and shot["image"] is not None:
+    if reuse and shot["hwnd"] == hwnd and now - shot["at"] < WINDOW_SHOT_REUSE_S and shot["image"] is not None:
         return shot["image"], shot["rect"]
     try:
         import ctypes

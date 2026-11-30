@@ -29,6 +29,8 @@ DONE_FILE = os.path.join(BASE_DIR, ".friend_requests.json")  # shared by every p
 # so the next run clicks straight there instead of reading the whole screen.
 UI_CACHE_FILE = os.path.join(BASE_DIR, ".friend_ui.json")
 WAIT_MENU_S = 15 * 60   # a game of the match may still be running
+MENU_SETTLE_S = 0.6     # the game in front this long before the menu is read (was 1.5)
+MENU_POLL_S = 0.4       # how often to look for the main menu (was 1 s)
 WHOLE = (0.0, 0.0, 1.0, 1.0)
 # The friends list / add-friend panel slides in from the left edge, below the
 # nav bar ("ENTER SCREEN NAME" box on top, SEND under it).
@@ -293,7 +295,7 @@ class FriendAdder(PTCGLImporter):
             self._check()
             if game_window.is_foreground(self.hwnd) and not user32.IsIconic(self.hwnd):
                 front_since = front_since or time.time()
-                if time.time() - front_since >= 1.5:
+                if time.time() - front_since >= MENU_SETTLE_S:
                     try:
                         screen = Screen(self.hwnd)
                         point = screen.find("PROFILE", NAV, deep=False)
@@ -307,7 +309,7 @@ class FriendAdder(PTCGLImporter):
             if not told:
                 self._say(f"Will add {self.friend} as a friend once you're on the main menu.")
                 told = True
-            time.sleep(1)
+            time.sleep(MENU_POLL_S)
         raise ImportStopped("Gave up adding the friend: the main menu never showed up.")
 
     @staticmethod
@@ -375,9 +377,11 @@ class FriendAdder(PTCGLImporter):
                 return False, "Pokémon TCG Live isn't running."
             deadline = time.time() + WAIT_MENU_S
             asked = False
+            begun = time.time()
             for attempt in range(3):
                 try:
                     self._wait_for_menu(deadline)
+                    waited = time.time() - begun
                     if self.ask and not asked:
                         asked = True
                         if not self.ask(self.friend):
@@ -386,6 +390,7 @@ class FriendAdder(PTCGLImporter):
                         if not self._focus():
                             raise ImportStopped("Stopped: Pokémon TCG Live is no longer in front.")
                         time.sleep(0.1)
+                    started = time.time()
                     self.shade("show", self.hwnd, self.friend)
                     time.sleep(0.05)
                     if not game_window.is_foreground(self.hwnd):
@@ -398,6 +403,8 @@ class FriendAdder(PTCGLImporter):
                         self.shade("finish", False, str(exc) or "Stopped")
                         raise
                     self.shade("finish", True, result[1])
+                    self._say(f"Friend add: {waited:.0f}s waiting for the main menu, "
+                              f"{time.time() - started:.1f}s to add.")
                     return result
                 except ImportStopped as exc:
                     # Switched away mid-way: wait for the menu again. Esc or
@@ -410,6 +417,8 @@ class FriendAdder(PTCGLImporter):
             return False, f"Add friend: {exc} (their name is on your clipboard)."
         except Exception as exc:
             return False, f"Add friend failed: {exc} (their name is on your clipboard)."
+        finally:
+            self.restore_windows()   # e.g. the opponent's decklist, hidden while clicking under it
 
     def _save_failure_shot(self):
         """What the game showed when a step failed: Logs/friend_add_failed.png."""
