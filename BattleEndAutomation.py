@@ -163,6 +163,15 @@ def same_crop(sig_a, sig_b):
     return float(np.abs(sig_a - sig_b).mean()) <= REJECT_SIG_MAX_DIFF
 
 
+def board_hud(signals, battle_on):
+    """The battle board without the gear. Red-over-blue prize counters also
+    match the end screen and pre-battle screens (30 Nov 2026: a fake
+    3-minute "battle" before the real one, then a concede question as it
+    began), so they keep a battle the gear or emotes started going and
+    never start one."""
+    return bool(signals["emotes"] or (signals["counters"] and battle_on))
+
+
 class BattleEndAutomation(threading.Thread):
     def __init__(self, log_fn, launch_blocker, close_blocker, enabled_fn=lambda: True,
                  prewarm_blocker=lambda: None, wait_blocker=lambda proc: None,
@@ -377,7 +386,7 @@ class BattleEndAutomation(threading.Thread):
                         hud = True
                     else:
                         signals = battle_signals(rect, sct)
-                        hud = signals["emotes"] or signals["counters"]
+                        hud = board_hud(signals, self._battle_since is not None)
                         details = [f"{details[0]} {signals['details']}"]
                     now = time.time()
                     if now - last_prewarm >= PREWARM_EVERY_S:

@@ -726,9 +726,17 @@ def ask_if_conceded(battle_started):
                 return
         except Exception:
             pass
+        asked_at = time.time()
         rank_before = read_int(LAST_RANK_FILE)
         detect_menu_stats(20, "after a battle with no end screen")
         rank_after = read_int(LAST_RANK_FILE)
+        try:
+            from deck_confirm import battle_started_at
+            if (battle_started_at() or 0) > asked_at:
+                log("A new battle started while the rank was read - no concede question.")
+                return
+        except Exception:
+            pass
         if rank_before and rank_after and rank_after > rank_before:
             log(f"Battle with no end screen, rank {rank_before} -> {rank_after}: a win, no concede question.")
             return

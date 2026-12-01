@@ -118,6 +118,13 @@ def test_a_hud_blip_is_not_a_battle():
     assert asked == [] and auto._battle_since is None
 
 
+def test_prize_counters_alone_never_start_a_battle():
+    counters = {"emotes": False, "counters": True}
+    assert not B.board_hud(counters, battle_on=False)
+    assert B.board_hud(counters, battle_on=True)
+    assert B.board_hud({"emotes": True, "counters": False}, battle_on=False)
+
+
 if __name__ == "__main__":
     failures = 0
     try:
