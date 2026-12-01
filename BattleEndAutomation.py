@@ -96,6 +96,10 @@ WEAK_HUD_POLL_S = 0.15
 # uncovered: a one-frame false HUD on the end screen used to drop the cover
 # just before BATTLE LOG showed, and the new cover needed a fresh blocker.
 HUD_BACK_S = 1.0
+# GG's white flash comes 1-10 s after the battle HUD goes (45 end screens
+# in the log). A new battle opens with a white frame too, 15 s or more after
+# the last one's HUD: that one put up "Saving battle log" (30 Nov 2026).
+WHITE_AFTER_HUD_S = 12
 USER_EXPORT_GRACE_S = 25
 FOREGROUND_WAIT_S = 20
 # The export keeps retrying until the log is on the clipboard: a click of
@@ -161,6 +165,10 @@ def crop_signature(gray_crop):
 
 def same_crop(sig_a, sig_b):
     return float(np.abs(sig_a - sig_b).mean()) <= REJECT_SIG_MAX_DIFF
+
+
+def white_flash_ends_battle(since_hud_s):
+    return 0 <= since_hud_s <= WHITE_AFTER_HUD_S
 
 
 def board_hud(signals, battle_on):
@@ -437,7 +445,7 @@ class BattleEndAutomation(threading.Thread):
                     # Battle over (HUD gone, end screen not handled yet): the
                     # white flash comes right before the end screen.
                     if (not hud and armed and last_hud and self._white_since is None
-                            and now - last_hud < HOT_WINDOW_S and white_flash(rect, sct)):
+                            and white_flash_ends_battle(now - last_hud) and white_flash(rect, sct)):
                         self._start_white_stage(hwnd, rect)
                     elif self._white_since is not None and now - self._white_since > WHITE_STAGE_MAX_S:
                         self._end_white_stage(f"No end screen {WHITE_STAGE_MAX_S}s after the white "

@@ -125,6 +125,11 @@ def test_prize_counters_alone_never_start_a_battle():
     assert B.board_hud({"emotes": True, "counters": False}, battle_on=False)
 
 
+def test_a_new_battles_white_frame_is_not_an_end_screen():
+    assert B.white_flash_ends_battle(1) and B.white_flash_ends_battle(10)
+    assert not B.white_flash_ends_battle(18) and not B.white_flash_ends_battle(37)
+
+
 if __name__ == "__main__":
     failures = 0
     try:
