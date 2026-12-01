@@ -1,7 +1,17 @@
-# Pokemon TCG Live Monitor v2.15.19
+# Pokemon TCG Live Monitor v2.15.20
 
 ## Install
-Run **`PokemonTCGLiveMonitor-2.15.19-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
+Run **`PokemonTCGLiveMonitor-2.15.20-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
+
+## What's new in 2.15.20
+- **Auto friend add is much faster.** It starts as soon as the main menu is up and reads the game window itself, so the HUD, the decklist or a notice over the game no longer hides the menu from it. It also stops reading the screen while you're still in a battle, and pressing Esc in the game while it waits no longer cancels it.
+- **The opponent decklist opens over the game.** You don't have to minimize Pokémon TCG Live to see it any more.
+- **Bluetooth headphones stay in call mode.** The app's sounds let go of the speakers after playing and stay quiet while you're on a Discord or Teams call, so your headset isn't switched out of its call mode mid-call. Volume and media keys on your headphones also keep working during a friend add.
+- **Limitless notices don't flicker over the match chat.** The window you're typing in stays on top, and the report notice no longer pulses.
+- **Auto Report tries again.** If it can't find the report button, it reloads the match page and tries once more before asking you to report by hand.
+- **Deck names keep their spaces.** Names like "mind her jack" were sometimes read as "mind herjack" from the main menu.
+- After a match is over, the app no longer puts that opponent's name back on your clipboard.
+- After an update, an old HUD left over from before closes by itself instead of staying frozen and keeping you signed out of Limitless.
 
 ## What's new in 2.15.19
 - **New app icon.** A red and black card back with a watching eye, on the taskbar, Start menu, installer and tray.
