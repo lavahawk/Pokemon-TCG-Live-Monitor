@@ -22,7 +22,8 @@ import OverlayUI  # noqa: E402
 
 
 class FakeHud(QWidget):
-    HUD_CARD_ORDER = OverlayUI.MinimalOverlay.HUD_CARD_ORDER
+    hud_stack = OverlayUI.MinimalOverlay.hud_stack
+    _stack_members = OverlayUI.MinimalOverlay._stack_members
     _hud_card_stack = OverlayUI.MinimalOverlay._hud_card_stack
     _stack_anchor = OverlayUI.MinimalOverlay._stack_anchor
     _on_clipboard_changed = OverlayUI.MinimalOverlay._on_clipboard_changed

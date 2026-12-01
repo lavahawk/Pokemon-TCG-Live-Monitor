@@ -5213,20 +5213,57 @@ class GlassPanel(QWidget):
         self.open_panel_geometry()
         if loading:
             self._start_loading()
+        overlay = self._hud_overlay()
+        # Over the game: a notice above the mini HUD, in the HUD's stack
+        # (hud_stack.py) with the other cards and under the chat.
+        self._hud_home = overlay is not None
         self.set_pill_text(text)
         self.collapse()
-        area = self._screen_area()
-        margin = 16
-        self.move(area.right() - self.width() - margin + 1, area.bottom() - self.height() - margin + 1)
+        if overlay is None:
+            area = self._screen_area()
+            margin = 16
+            self.move(area.right() - self.width() - margin + 1, area.bottom() - self.height() - margin + 1)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.show()
         self.raise_()
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+        self._restack_hud()
+
+    def _hud_overlay(self):
+        """The mini HUD this dashboard lives in, when it's up over the game."""
+        overlay = getattr(self.owner, "parent_overlay", None)
+        try:
+            if overlay is not None and overlay.isVisible() and hasattr(overlay, "restack_hud"):
+                return overlay
+        except RuntimeError:
+            pass
+        return None
+
+    def _restack_hud(self):
+        overlay = getattr(self.owner, "parent_overlay", None)
+        try:
+            if overlay is not None and hasattr(overlay, "restack_hud"):
+                overlay.restack_hud()
+        except RuntimeError:
+            pass
+
+    def reposition(self, anchor):
+        """hud_stack.layout: the pill's bottom-right corner at anchor."""
+        if self._collapsed:
+            self.move(int(anchor[0] - self.width()), int(anchor[1] - self.height()))
 
     def open_panel_geometry(self):
+        """Centred on the dashboard when it's open, else on the game."""
         owner = self.owner
-        area = owner.geometry() if owner is not None and owner.isVisible() else self._screen_area()
+        if owner is not None and owner.isVisible() and not owner.isMinimized():
+            area = owner.geometry()
+        else:
+            area = self._game_area()
         self.move(area.x() + (area.width() - self.width()) // 2, area.y() + (area.height() - self.height()) // 2)
+
+    def _game_area(self):
+        from hud_stack import game_logical_rect
+        return game_logical_rect() or self._screen_area()
 
     def _screen_area(self):
         screen = QGuiApplication.screenAt(self.geometry().center()) or QGuiApplication.primaryScreen()
@@ -5286,6 +5323,8 @@ class GlassPanel(QWidget):
             self.pill.setGeometry(0, 0, width, self.PILL_H)
             if getattr(self, "_loader", None) is not None:
                 self._loader.setGeometry(self.pill.rect())
+            if getattr(self, "_hud_home", False):
+                self._restack_hud()
 
     def _pill_width(self):
         # Fit the text (it was a fixed 280 px and long texts were cut off).
@@ -5309,6 +5348,8 @@ class GlassPanel(QWidget):
         if getattr(self, "_loader", None) is not None:
             self._loader.setGeometry(self.pill.rect())
         self._pulse.start()
+        if getattr(self, "_hud_home", False):
+            self._restack_hud()
 
     def expand(self):
         if not self._collapsed:
@@ -5319,7 +5360,18 @@ class GlassPanel(QWidget):
         self.pill.hide()
         self.container.show()
         self.setMinimumSize(320, 220)
-        if self._full_geometry is not None:
+        if getattr(self, "_hud_home", False) and self._full_geometry is not None:
+            # A pill above the HUD opens in the middle of the game (or the
+            # dashboard, if that's in front), not out of the corner.
+            from hud_stack import center_rect
+            owner = self.owner
+            if owner is not None and owner.isVisible() and not owner.isMinimized():
+                area = owner.geometry()
+            else:
+                area = self._game_area()
+            self.setGeometry(center_rect(self._full_geometry.size(), area))
+            self._restack_hud()
+        elif self._full_geometry is not None:
             # Open where the pill now is (it may have been dragged).
             full = QRect(self._full_geometry)
             full.moveTopRight(self.geometry().topRight())
@@ -5352,6 +5404,9 @@ class GlassPanel(QWidget):
                 if (event.globalPosition().toPoint() - self._pill_press).manhattanLength() > 4:
                     start = self._pill_press
                     self._pill_press = None
+                    if getattr(self, "_hud_home", False):
+                        self._hud_home = False   # placed by hand: out of the HUD's stack
+                        self._restack_hud()
                     self.chrome.begin_move(start)
                 return True
             if et == QEvent.Type.MouseButtonRelease and self._pill_press is not None:
@@ -5386,6 +5441,11 @@ class GlassPanel(QWidget):
             panels.remove(self)
         self.chrome.stop()
         super().closeEvent(event)
+        if getattr(self, "_hud_home", False):
+            self._hud_home = False
+            overlay = getattr(self.owner, "parent_overlay", None)
+            if overlay is not None and hasattr(overlay, "restack_hud"):
+                QTimer.singleShot(0, overlay.restack_hud)
 
 
 def deck_section_totals(text):
@@ -7438,6 +7498,10 @@ class StatsWindow(QWidget):
 
         recent_battles = self.db.get_deck_recent_battles(deck_name, limit=10)  # = the Last 10 strip
         deck_icons = self._resolved_deck_icons(deck_name, (matched_row or {}).get("icons", []))
+        if not deck_icons:
+            # A name that matches no meta deck: guess from the deck's list.
+            from decklists import decklist_for_deck
+            deck_icons = self._icons_from_list(deck_name, (decklist_for_deck(deck_name) or {}).get("text") or "")
 
         # ── v2.4.1 statistics (see deck_analytics) ──
         # Your games are weighted (expansion era x tournament / league; adjustable
@@ -8853,6 +8917,9 @@ class StatsWindow(QWidget):
         icons = list(self._resolved_deck_icons(deck_name, list(matched_row.get("icons", [])[:3])) or [])
         if icons:
             return icons
+        icons = self._icons_from_list(deck_name, (entry or {}).get("text") or "")
+        if icons:
+            return icons
         lines = list_lines((entry or {}).get("text") or "")
         for line in sorted((l for l in lines if l["section"] == "Pokémon"), key=lambda l: -l["qty"]):
             words = line["name"].lower().replace(" ex", "").split()
@@ -8861,6 +8928,47 @@ class StatsWindow(QWidget):
                 icons.append(sprite)
             if len(icons) == 2:
                 break
+        return icons
+
+    ICON_LIST_MATCH = 0.45   # a Limitless deck's typical list shares this much of yours
+
+    def _icons_from_list(self, deck_name, text):
+        """Icons for a deck whose name matches nothing, from its cards: your
+        own deck with nearly the same list (its icons, picked or matched),
+        else the Limitless deck whose public lists are most like it. [] when
+        neither is close enough. Cached per list."""
+        if not text:
+            return []
+        from AIParseBattleLog import load_meta_rows
+        from decklists import UPDATE_SUGGEST_MIN, decklist_for_deck, decks_with_lists, list_id, list_similarity
+        cache = getattr(self, "_list_icon_cache", None)
+        meta = self.limitless_standard_meta
+        if cache is None or cache[0] is not meta:
+            cache = self._list_icon_cache = (meta, {})
+        key = (deck_name, list_id(text))
+        if key in cache[1]:
+            return list(cache[1][key])
+        icons = []
+        try:
+            close = None
+            for name in decks_with_lists():
+                if name == deck_name:
+                    continue
+                share = list_similarity((decklist_for_deck(name) or {}).get("text") or "", text)
+                if share >= UPDATE_SUGGEST_MIN and (close is None or share > close[1]):
+                    close = (name, share)
+            if close:
+                other = self._match_limitless_row(close[0])
+                icons = list(self._resolved_deck_icons(
+                    close[0], list(((other or {}).get("row") or {}).get("icons", [])[:3])) or [])
+            if not icons:
+                rows = [r for r in load_meta_rows() if r.get("cards") and r.get("icons")]
+                row = card_usage.best_archetype(rows, card_usage.parse_list(text), minimum=self.ICON_LIST_MATCH)
+                icons = list((row or {}).get("icons") or [])[:2]
+        except Exception as exc:
+            print(f"[Decks] icon guess for {deck_name!r} failed: {exc}")
+            icons = []
+        cache[1][key] = list(icons)
         return icons
 
     def _create_imported_deck_page(self, deck_name, entry):

@@ -689,6 +689,11 @@ class DeckConfirmPopup(QWidget):
         self._success = float(value)
         self.update()
 
+    def stack_place(self, anchor):
+        """hud_stack.layout: follow the column (keeps the lift / shake)."""
+        self._anchor = anchor
+        self._reposition()
+
     def _reposition(self):
         if not self._anchor:
             return

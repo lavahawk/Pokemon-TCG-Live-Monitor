@@ -1377,38 +1377,51 @@ class MinimalOverlay(QWidget):
     # Cards over the mini GUI, bottom to top. Each sits above the visible
     # cards before it, and the chat above them all, so a deck card, a
     # report or friend question and the chat never cover each other.
-    HUD_CARD_ORDER = ("deck_popup", "_reset_popup", "_concede_card", "_decklist_card", "_manual_notice", "_update_card")
+    # Every notice above the mini GUI goes through one stack (hud_stack.py):
+    # one order, one gap, the chat on top. A new notice adds its key to
+    # hud_stack.ORDER and shows up in _stack_members.
+    @property
+    def hud_stack(self):
+        stack = self.__dict__.get("_hud_stack")
+        if stack is None:
+            from hud_stack import HudStack
+            stack = self.__dict__["_hud_stack"] = HudStack()
+            stack.add_provider(self._stack_members)
+        return stack
+
+    def _stack_members(self):
+        from hud_stack import ORDER
+        for name in ORDER:
+            if name.startswith("_") or name == "deck_popup":
+                yield name, getattr(self, name, None)
+        manager = getattr(self, "limitless_manager", None)
+        if manager is not None:
+            yield "friend_prompt", getattr(manager, "_friend_prompt", None)
+            yield "report_prompt", getattr(manager, "_report_prompt", None)
+            for card in (getattr(manager, "hud_notifications", lambda: [])() or []):
+                yield type(card).__name__, card
+        window = getattr(self, "stats_window", None)
+        for panel in list(getattr(window, "_glass_panels", None) or []):
+            if getattr(panel, "_hud_home", False) and getattr(panel, "_collapsed", False):
+                yield "decklist_wait", panel
 
     def _hud_card_stack(self):
-        stack = [(name, getattr(self, name, None)) for name in self.HUD_CARD_ORDER]
-        manager = getattr(self, "limitless_manager", None)
-        for card in (getattr(manager, "hud_notifications", lambda: [])() if manager else []):
-            stack.append((card, card))
-        return stack
+        return self.hud_stack.entries()
 
     def _stack_anchor(self, anchor, target):
         """anchor (right, bottom) moved above every visible card that comes
-        before `target` (a name from HUD_CARD_ORDER, or the card itself)."""
-        top = anchor[1]
-        for key, card in self._hud_card_stack():
-            if key == target or (card is not None and card is target):
-                break
-            try:
-                if card is not None and card.isVisible():
-                    top = min(top, card.y() - 6)
-            except RuntimeError:  # deleted
-                pass
-        return (anchor[0], top)
+        before `target` (a key from hud_stack.ORDER, or the card itself)."""
+        return self.hud_stack.anchor_for(anchor, target)
+
+    def restack_hud(self):
+        """Lay the whole column out again now (a notice came or went)."""
+        if not self.isVisible():
+            return
+        self.hud_stack.layout(self._hud_anchor())
+        self._position_chat_window()
 
     def _restack_limitless_cards(self, anchor):
-        manager = getattr(self, "limitless_manager", None)
-        for card in (getattr(manager, "hud_notifications", lambda: [])() if manager else []):
-            try:
-                if card is not None and card.isVisible():
-                    right, bottom = self._stack_anchor(anchor, card)
-                    card.move(int(right - card.width()), int(bottom - card.height()))
-            except RuntimeError:
-                pass
+        self.hud_stack.layout(anchor)
 
     UPDATE_CHECK_DELAY_S = 25  # after the mini GUI is placed: let the game settle first
 
@@ -2184,12 +2197,8 @@ class MinimalOverlay(QWidget):
         if popup is None:
             return
         try:
-            geo = self.frameGeometry()
-            top = geo.top()
-            deck_card = getattr(self, "deck_popup", None)
-            if deck_card is not None and deck_card.isVisible():
-                top = min(top, deck_card.geometry().y())
-            popup.move(geo.right() - popup.width(), top - popup.height() - 6)
+            right, bottom = self._stack_anchor(self._hud_anchor(), "_reset_popup")
+            popup.move(int(right - popup.width()), int(bottom - popup.height()))
         except RuntimeError:  # popup already deleted
             self._reset_popup = None
 
@@ -2389,14 +2398,7 @@ class MinimalOverlay(QWidget):
 
     def hud_notifications(self):
         """Our visible popups stacked above the mini GUI, lowest first."""
-        notes = []
-        for _key, card in self._hud_card_stack():
-            try:
-                if card is not None and card.isVisible() and card not in notes:
-                    notes.append(card)
-            except RuntimeError:  # deleted
-                pass
-        return notes
+        return self.hud_stack.visible()
 
     def _position_chat_window(self):
         """Place the chat window above the mini stats GUI, right-aligned.

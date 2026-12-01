@@ -18,6 +18,7 @@ ocr_debug.py
 SetupAutoClicker.py
 RankDetector.py
 game_window.py
+hud_stack.py
 leagues.py
 local_model.py
 deck_learning.py
