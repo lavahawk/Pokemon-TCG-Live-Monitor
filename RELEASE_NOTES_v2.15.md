@@ -1,7 +1,13 @@
-# Pokemon TCG Live Monitor v2.15.20
+# Pokemon TCG Live Monitor v2.15.21
 
 ## Install
-Run **`PokemonTCGLiveMonitor-2.15.20-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
+Run **`PokemonTCGLiveMonitor-2.15.21-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
+
+## What's new in 2.15.21
+- **No more "Saving battle log" at the start of a battle.** The white frame a new battle opens with was sometimes taken for the end of the last one. Now only a white flash right after a battle's board goes away counts.
+- **No fake battle or concede question before a game.** Some pre-battle screens share the prize counter's colours and started a battle that wasn't there, then asked if you'd conceded as the real one began. The concede question is also skipped once a new battle has started.
+- **Update list waits above the HUD.** The **Awaiting decklist update** pill now sits above the mini HUD with the other notices instead of in the screen's corner, and the changes open in the middle of the game. Every notice over the HUD (deck card, Reset?, concede question, update card, Limitless friend and report questions) now shares one column, so they no longer overlap.
+- **Decks get icons from their list.** An imported deck whose name matches no meta deck takes the icons of your own deck with the same list, or else of the closest Limitless list.
 
 ## What's new in 2.15.20
 - **Auto friend add is much faster.** It starts as soon as the main menu is up and reads the game window itself, so the HUD, the decklist or a notice over the game no longer hides the menu from it. It also stops reading the screen while you're still in a battle, and pressing Esc in the game while it waits no longer cancels it.
