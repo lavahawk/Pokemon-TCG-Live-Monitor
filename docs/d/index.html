@@ -208,7 +208,29 @@ function el(tag, cls, text) {
   return node;
 }
 
+// What's shown, not what's copied: a Trainer or Energy in several printings is
+// one entry (the printing with the most copies gives the picture); Pokémon of
+// one name can differ, so their printings stay apart but side by side.
+function stacked(sections) {
+  return sections.map((cards, i) => {
+    const groups = new Map();
+    for (const c of cards) {
+      const key = i === 0 ? c.name : c.name.toLowerCase();
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(c);
+    }
+    const out = [];
+    for (const group of groups.values()) {
+      if (i === 0 || group.length === 1) { out.push(...group); continue; }
+      const top = group.reduce((a, b) => (b.qty > a.qty ? b : a));
+      out.push({ ...top, qty: group.reduce((n, c) => n + c.qty, 0) });
+    }
+    return out;
+  });
+}
+
 function render(sections, name) {
+  sections = stacked(sections);
   const total = sections.flat().reduce((n, c) => n + c.qty, 0);
   if (total < 40 || total > 70) throw new Error("the link doesn't hold a full deck");
   $("name").textContent = name || "shared deck";
