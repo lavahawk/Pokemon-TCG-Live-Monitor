@@ -3,6 +3,12 @@
 ## Install
 Run **`PokemonTCGLiveMonitor-2.15.21-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
 
+## Unreleased
+- **Battle logs aren't missed when another program has the clipboard open.** A clipboard manager or a browser holding the clipboard at the moment of the export made the app skip the log and keep clicking BATTLE LOG for 25 seconds. It now reads the clipboard again until it gets the log.
+- **The opponent decklist stays over the game.** Clicking into the game no longer sends it behind; minimize it to put it away.
+- **Report a bug (tester mode).** Turn on Settings → Advanced → Tools → Tester mode and a ⚑ appears on the HUD. Click it when something goes wrong: the app sends its logs, your last battle logs, the settings (no keys or passwords) and a picture of the game from that moment to the developer, with a note if you want, and checks the logs for known problems.
+- When an auto-export fails, the log now says why (the game running as administrator blocks the app's clicks, or another program held the clipboard).
+
 ## What's new in 2.15.21
 - **No more "Saving battle log" at the start of a battle.** The white frame a new battle opens with was sometimes taken for the end of the last one. Now only a white flash right after a battle's board goes away counts.
 - **No fake battle or concede question before a game.** Some pre-battle screens share the prize counter's colours and started a battle that wasn't there, then asked if you'd conceded as the real one began. The concede question is also skipped once a new battle has started.

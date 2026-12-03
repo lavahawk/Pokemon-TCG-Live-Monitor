@@ -64,6 +64,15 @@ def test_release_bump_adds_a_section():
     assert R.bump("2.15.21") == "2.15.22" and R.bump("2.9.9") == "2.9.10"
 
 
+def test_unreleased_notes_go_out_with_the_next_release():
+    text = ("# Pokemon TCG Live Monitor v2.15.21\n\n## Unreleased\n- Report a bug button.\n- Chat fix.\n\n"
+            "## What's new in 2.15.21\n- old\n")
+    out = R.update_notes(text, "2.15.21", "2.15.22", ["Diagnosis fix."])
+    assert "## Unreleased" not in out
+    assert "## What's new in 2.15.22\n- Report a bug button.\n- Chat fix.\n- Diagnosis fix.\n" in out
+    assert out.index("2.15.22\n- Report") < out.index("## What's new in 2.15.21")
+
+
 if __name__ == "__main__":
     passed = 0
     for name, fn in list(globals().items()):
