@@ -64,6 +64,13 @@ def test_old_lines_and_chromium_noise_are_left_out():
     assert _titles(logs) == []
 
 
+def test_old_overlay_tracebacks_are_left_out_but_recent_ones_count():
+    chrom = "[56072:49480:%s/201435.069:ERROR:direct_composition_support.cc(1122)] QueryInterface failed: x"
+    tb = "Exception ignored in: <_io.TextIOWrapper name='<stdout>'>\nOSError: [Errno 22] Invalid argument"
+    assert _titles({"overlay_error.log": _log(chrom % "1011", tb)}) == []
+    assert "Errors in overlay_error.log" in _titles({"overlay_error.log": _log(chrom % "1202", tb)})
+
+
 def test_settings_lose_their_secrets():
     clean = B.clean_settings({"limitless_api_key": "abc", "ui_theme": "dark",
                               "limitless": {"password": "p", "user": "u"}, "trainerhill_url": "x"})
