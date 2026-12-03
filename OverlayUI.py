@@ -1052,9 +1052,9 @@ class MinimalOverlay(QWidget):
         Report a bug panel over the game."""
         try:
             import bug_report_ui
-            picture = bug_report_ui.take_picture()
+            moment = bug_report_ui.press()
             owner = self._ensure_stats_window()
-            self._bug_panel = bug_report_ui.open_report_panel(owner, picture)
+            self._bug_panel = bug_report_ui.open_report_panel(owner, moment=moment)
         except Exception as exc:
             _dbg(f"report bug failed: {exc}")
 

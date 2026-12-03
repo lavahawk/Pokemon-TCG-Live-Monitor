@@ -3,6 +3,9 @@
 ## Install
 Run **`PokemonTCGLiveMonitor-2.15.22-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
 
+## Unreleased
+- **Bug reports are stamped with the moment you press the button.** The report now carries the whole logs and a summary of what every log shows in the minutes before the press, so a fix can start from exactly what went wrong.
+
 ## What's new in 2.15.22
 - **Battle logs aren't missed when another program has the clipboard open.** A clipboard manager or a browser holding the clipboard at the moment of the export made the app skip the log and keep clicking BATTLE LOG for 25 seconds. It now reads the clipboard again until it gets the log.
 - **The opponent decklist stays over the game.** Clicking into the game no longer sends it behind; minimize it to put it away.

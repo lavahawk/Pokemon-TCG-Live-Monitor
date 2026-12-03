@@ -104,6 +104,41 @@ def test_zip_has_the_logs_the_picture_and_the_diagnosis():
     assert os.path.getsize(path) <= B.MAX_ZIP_BYTES
 
 
+def test_report_is_timed_by_the_press():
+    logs = _temp_logs()
+    with open(os.path.join(logs, "autoclicker.log"), "w", encoding="utf-8") as f:
+        f.write("[2026-12-02 19:00:00] long before\n[2026-12-02 20:58:30] Export not confirmed after 25s\n")
+    with open(os.path.join(logs, "blocker_debug.log"), "w", encoding="utf-8") as f:
+        f.write("[20:58:59] standby: waiting for show signal\n")
+    pressed = datetime(2026, 12, 2, 20, 59, 0)
+    # The PC's state is the one from the press (the game was in front then).
+    moment = {"pressed_at": pressed, "info": {"time": "2026-12-02 20:59:00", "game_foreground": True},
+              "picture": b"png"}
+    with open(os.path.join(logs, "monitor.log"), "a", encoding="utf-8") as f:
+        f.write(f"[2026-12-02 20:59:00] {B.PRESSED_LINE} - x\n[2026-12-02 20:59:01] typed later\n")
+    path, _summary = B.build("it froze", moment=moment)
+    with zipfile.ZipFile(path) as z:
+        md = z.read("report.md").decode("utf-8")
+        info = json.loads(z.read("system.json"))
+        assert z.read("game_now.png") == b"png"
+    assert os.path.basename(path) == "bug_report_2026-12-02_20-59-00.zip"
+    assert info["pressed_at"] == "2026-12-02 20:59:00" and info["game_foreground"] is True
+    assert "**Pressed:** 2026-12-02 20:59:00" in md and "it froze" in md
+    auto = md.split("### autoclicker.log", 1)[1].split("```", 2)[1]
+    assert "Export not confirmed" in auto and "long before" not in auto   # only the minutes before the press
+    assert "standby: waiting" in md   # [time]-only stamps count too
+    mon = md.split("### monitor.log", 1)[1]
+    assert mon.index(B.PRESSED_LINE) < mon.index("pressed here") < mon.index("typed later")
+
+
+def test_around_keeps_tracebacks_with_their_line():
+    text = _log("[2026-12-02 20:50:00] boom", "Traceback (most recent call last):", "ValueError: x",
+                "[2026-12-02 21:30:00] after the send")
+    before, after = B.around(text, datetime(2026, 12, 2, 20, 55), datetime(2026, 12, 2, 21, 0))
+    assert before == ["[2026-12-02 20:50:00] boom", "Traceback (most recent call last):", "ValueError: x"]
+    assert after == []
+
+
 class _Hook(http.server.BaseHTTPRequestHandler):
     got = []
 
@@ -134,6 +169,7 @@ def test_post_to_the_webhook():
     assert ctype.startswith("multipart/form-data; boundary=")
     assert b'name="payload_json"' in body and b"**Bug report**" in body and b"note here" in body
     assert b'name="files[0]"; filename="bug_report_' in body and b"PK\x03\x04" in body   # the zip itself
+    assert b'name="files[1]"' in body and b"# Bug report" in body   # report.md, readable in Discord
 
 
 def test_no_address_keeps_the_zip():
@@ -155,7 +191,7 @@ def test_panel_sends_and_says_so():
         parent_overlay = None
     calls = []
     real = B.report
-    B.report = lambda note, picture: (calls.append((note, picture)) or (True, "sent", "C:/x/bug_report_1.zip"))
+    B.report = lambda note, picture, moment=None: (calls.append((note, picture)) or (True, "sent", "C:/x/bug_report_1.zip"))
     try:
         panel = bug_report_ui.open_report_panel(Dash(), picture=b"png")
         from PySide6.QtWidgets import QPlainTextEdit

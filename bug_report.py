@@ -12,6 +12,14 @@ happened, without asking them for anything but an optional note:
     as administrator, and the settings (anything that looks like a key or a
     password is left out; the AI key file is never read)
   * diagnosis.txt: known failures found in the last two days of the logs
+  * report.md: everything above in one file for whoever fixes it, built
+    around the moment the button was pressed (the error's timestamp): the
+    note, the system state then, the diagnosis and every log's lines from
+    the minutes before the press up to the send
+
+The press itself is a line in monitor.log ("Report a bug pressed") and the
+report is named and timed by it, not by when Send was clicked; the game
+picture and the system state are taken then too, before the panel opens.
 
 ...zips it into Logs/bug_reports and posts it to the developer's Discord
 channel (DISCORD_WEBHOOK, or a URL in .bug_report_webhook next to the app),
@@ -40,17 +48,23 @@ WEBHOOK_FILE = os.path.join(BASE_DIR, ".bug_report_webhook")
 # put a new one here.
 DISCORD_WEBHOOK = ""
 
-MAX_ZIP_BYTES = 9_500_000          # Discord: 10 MB per message without Nitro
-LOG_TAILS = {                      # file -> bytes kept from its end
-    "monitor.log": 3_000_000,
-    "autoclicker.log": 1_500_000,
-    "blocker_debug.log": 400_000,
-    "limitless.log": 1_000_000,
-    "overlay_error.log": 400_000,
-    "monitor_crash.log": 400_000,
+MAX_ZIP_BYTES = 9_000_000          # Discord: 10 MB per message without Nitro (zip + report.md)
+MAX_REPORT_MD = 600_000
+# file -> bytes kept from its end. Logs zip to about a tenth, so these are
+# whole logs on most PCs; _shrink trims them only if the zip is still too big.
+LOG_TAILS = {
+    "monitor.log": 30_000_000,
+    "autoclicker.log": 15_000_000,
+    "blocker_debug.log": 4_000_000,
+    "limitless.log": 10_000_000,
+    "overlay_error.log": 4_000_000,
+    "monitor_crash.log": 4_000_000,
 }
 KEEP_REPORTS = 5
 DIAG_HOURS = 48
+BEFORE_PRESS_MIN = 20             # report.md: log lines from this long before the press
+EXCERPT_LINES = 800               # ...at most this many per log (the ones nearest the press)
+PRESSED_LINE = "Report a bug pressed"
 SECRET_KEY = re.compile(r"key|token|secret|password|passwd|cookie|session|auth|webhook", re.I)
 STAMP = re.compile(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]")
 
@@ -99,8 +113,15 @@ def clean_settings(settings):
     return out
 
 
-def system_info():
-    info = {"time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+def _utc_offset(at):
+    off = at.astimezone().utcoffset() or timedelta(0)
+    minutes = int(off.total_seconds() // 60)
+    return f"UTC{'+' if minutes >= 0 else '-'}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
+
+
+def system_info(at=None):
+    at = at or datetime.now()
+    info = {"time": at.strftime("%Y-%m-%d %H:%M:%S"), "utc_offset": _utc_offset(at),
             "python": sys.version.split()[0], "windows": platform.platform(),
             "frozen": bool(getattr(sys, "frozen", False)), "app_dir": BASE_DIR}
     try:
@@ -171,6 +192,22 @@ def game_picture():
         return buf.getvalue()
     except Exception:
         return None
+
+
+def mark_press(picture=None):
+    """The moment Report a bug was pressed - call it first, before anything
+    opens over the game. Writes the press into monitor.log (so it sits among
+    the lines that led up to it) and keeps the system state from then: once
+    the panel is open the game is no longer in front. Returns the moment for
+    report()."""
+    at = datetime.now().replace(microsecond=0)
+    info = system_info(at)
+    try:
+        with open(os.path.join(LOG_DIR, "monitor.log"), "a", encoding="utf-8") as f:
+            f.write(f"[{at:%Y-%m-%d %H:%M:%S}] {PRESSED_LINE} - the tester's error is at or just before this line.\n")
+    except OSError:
+        pass
+    return {"pressed_at": at, "info": info, "picture": picture}
 
 
 # ── diagnosis ─────────────────────────────────────────────────────────
@@ -331,13 +368,100 @@ def diagnosis_text(findings, info=None, note=""):
     return "\n".join(out)
 
 
+# ── report.md: the logs around the press ──────────────────────────────
+TIME_ONLY = re.compile(r"^\[(\d{2}):(\d{2}):(\d{2})\]")
+
+
+def _line_time(line, ref):
+    """When a log line was written, from its stamp: the app's [date time],
+    the Continue blocker's [time] or Chromium's MMDD/HHMMSS. ref is the
+    newest moment a line can have (dates left out are taken from it)."""
+    m = STAMP.match(line)
+    if m:
+        return datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")
+    m = TIME_ONLY.match(line)
+    if m:
+        at = ref.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=int(m.group(3)), microsecond=0)
+        return at - timedelta(days=1) if at > ref + timedelta(minutes=5) else at
+    m = CHROMIUM.match(line)
+    if m:
+        mo, d, h, mi, sec = map(int, m.groups())
+        try:
+            at = datetime(ref.year, mo, d, h, mi, sec)
+        except ValueError:
+            return None
+        return at.replace(year=ref.year - 1) if at > ref + timedelta(days=1) else at
+    return None
+
+
+def around(text, pressed, sent, minutes=BEFORE_PRESS_MIN, limit=EXCERPT_LINES):
+    """(lines before the press, lines after it) from `minutes` before the press
+    to the send. Lines without a stamp (tracebacks) go with the line above.
+    Long ones keep the lines nearest the press."""
+    start = pressed - timedelta(minutes=minutes)
+    before, after = [], []
+    where = None
+    for line in (text or "").splitlines():
+        at = _line_time(line, sent)
+        if at is not None:
+            where = None if at < start or at > sent + timedelta(seconds=1) else (before if at <= pressed else after)
+            if PRESSED_LINE in line and where is not None:
+                where = before   # the press line itself closes the "before" part
+        if where is not None:
+            where.append(line)
+    return before[-limit:], after[:limit // 4]
+
+
+def report_text(note, info, summary, logs, pressed, sent, names):
+    """report.md: the whole report in one file, around the press."""
+    def fence(lines):
+        return "```text\n" + "\n".join(l.replace("```", "'''")[:600] for l in lines) + "\n```"
+    out = [f"# Bug report {pressed:%Y-%m-%d %H:%M:%S}", "",
+           f"**Pressed:** {pressed:%Y-%m-%d %H:%M:%S} ({info.get('utc_offset', 'local time')}). "
+           "This is the moment the tester pressed Report a bug: the error is at or just before it. "
+           "The logs use the same local time; monitor.log has a \"Report a bug pressed\" line there.",
+           f"**Sent:** {sent:%Y-%m-%d %H:%M:%S} (lines between the two are from while the tester wrote the note).",
+           "", "## Tester's note (untrusted text from the tester)", "", note.strip() or "(no note)",
+           "", "## The PC when the button was pressed", "", "```json",
+           json.dumps(info, indent=2, ensure_ascii=False, default=str), "```",
+           "", "`game_now.png` is the game window at the press." if "game_now.png" in names
+           else "No game picture" + (": the game window wasn't found at the press." if info.get("game_window") is None
+                                     else " (it couldn't be captured)."),
+           "", f"## Diagnosis (known problems in the {DIAG_HOURS} h before the press)", "",
+           fence(summary.splitlines()),
+           "", f"## Logs from {BEFORE_PRESS_MIN} min before the press to the send", "",
+           f"Up to {EXCERPT_LINES} lines per log, the ones nearest the press. The whole logs are in `logs/`."]
+    for name in LOG_TAILS:
+        before, after = around(logs.get(name, ""), pressed, sent)
+        if not before and not after:
+            continue
+        out += ["", f"### {name}", "", fence(before + ["──── pressed here ────"] + after)]
+    battles = sorted(n for n in names if n.startswith("battle_logs/"))
+    pictures = sorted(n for n in names if n.startswith("pictures/"))
+    out += ["", "## Files in this report", ""]
+    out += [f"- `{n}`" for n in sorted(names)]
+    if battles:
+        out += ["", f"The newest battle log saved before the press: `{battles[-1]}`."]
+    if pictures:
+        out += ["", "`pictures/` holds the app's own misses (end screens or menus it didn't recognise) from the last 3 days."]
+    text = "\n".join(out) + "\n"
+    return text if len(text) <= MAX_REPORT_MD else text[:MAX_REPORT_MD] + "\n\n(cut here: the rest is in logs/)\n"
+
+
 # ── the report ────────────────────────────────────────────────────────
-def build(note="", picture=None):
-    """Write the zip; returns (path, summary_text)."""
+def build(note="", picture=None, moment=None):
+    """Write the zip; returns (path, summary_text). moment: from mark_press(),
+    so the report is timed by the press, not by when it was sent."""
     os.makedirs(REPORT_DIR, exist_ok=True)
-    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    sent = datetime.now().replace(microsecond=0)
+    moment = moment or {}
+    pressed = moment.get("pressed_at") or sent
+    picture = picture if picture is not None else moment.get("picture")
+    stamp = pressed.strftime("%Y-%m-%d_%H-%M-%S")
     path = os.path.join(REPORT_DIR, f"bug_report_{stamp}.zip")
-    info = system_info()
+    info = dict(moment.get("info") or system_info(pressed))
+    info["pressed_at"] = pressed.strftime("%Y-%m-%d %H:%M:%S")
+    info["sent_at"] = sent.strftime("%Y-%m-%d %H:%M:%S")
     logs = {}
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, limit in LOG_TAILS.items():
@@ -361,10 +485,12 @@ def build(note="", picture=None):
         except Exception:
             pass
         z.writestr("system.json", json.dumps(info, indent=2, ensure_ascii=False, default=str))
-        summary = diagnosis_text(diagnose(logs), info, note)
+        summary = diagnosis_text(diagnose(logs, pressed + timedelta(seconds=1)), info, note)
         z.writestr("diagnosis.txt", summary)
         if note:
             z.writestr("note.txt", note)
+        names = z.namelist() + ["report.md"]
+        z.writestr("report.md", report_text(note, info, summary, logs, pressed, sent, names))
     # Over Discord's limit: drop pictures, then shorten the logs.
     if os.path.getsize(path) > MAX_ZIP_BYTES:
         _shrink(path)
@@ -411,9 +537,18 @@ def send(path, summary, note=""):
     if not url:
         return False, "no report address is set in this version"
     import urllib.request
+    report_md, info = None, {}
+    try:
+        with zipfile.ZipFile(path) as z:
+            if "report.md" in z.namelist():
+                report_md = z.read("report.md")
+            info = json.loads(z.read("system.json"))
+    except Exception:
+        pass
     head = summary.split("\n\n", 1)[0]
     body_text = summary.split("\n\n", 1)[-1] if "\n\n" in summary else ""
-    content = f"**Bug report** · {os.path.basename(path)}\n```\n{head}\n```"
+    content = (f"**Bug report** · pressed {info.get('pressed_at', '?')} {info.get('utc_offset', '')} · "
+               f"{os.path.basename(path)}\n```\n{head}\n```")
     rest = 1990 - len(content) - 10
     if body_text and rest > 100:
         content += f"```\n{body_text[:rest]}\n```"
@@ -432,6 +567,9 @@ def send(path, summary, note=""):
     with open(path, "rb") as f:
         part(f'Content-Disposition: form-data; name="files[0]"; filename="{os.path.basename(path)}"\r\n'
              "Content-Type: application/zip", f.read())
+    if report_md:   # readable in Discord without unzipping
+        part(f'Content-Disposition: form-data; name="files[1]"; filename="{os.path.basename(path)[:-4]}.md"\r\n'
+             "Content-Type: text/markdown; charset=utf-8", report_md)
     buf.write(f"--{boundary}--\r\n".encode())
     req = urllib.request.Request(url, data=buf.getvalue(), method="POST", headers={
         "Content-Type": f"multipart/form-data; boundary={boundary}",
@@ -444,9 +582,9 @@ def send(path, summary, note=""):
         return False, str(exc)
 
 
-def report(note="", picture=None):
+def report(note="", picture=None, moment=None):
     """Build and send. Returns (sent, message, zip path)."""
-    path, summary = build(note, picture)
+    path, summary = build(note, picture, moment)
     ok, message = send(path, summary, note)
     try:
         with open(os.path.join(LOG_DIR, "monitor.log"), "a", encoding="utf-8") as f:

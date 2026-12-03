@@ -35,15 +35,32 @@ def take_picture():
         return None
 
 
-def open_report_panel(owner, picture=None):
-    """owner: the dashboard (StatsWindow), for the panel's look."""
+def press():
+    """The button was just pressed: the game picture, the time and the PC's
+    state from this moment (bug_report.mark_press). Call before the panel opens."""
+    picture = take_picture()
+    try:
+        import bug_report
+        return bug_report.mark_press(picture)
+    except Exception:
+        return {"picture": picture}
+
+
+def open_report_panel(owner, picture=None, moment=None):
+    """owner: the dashboard (StatsWindow), for the panel's look. moment: from
+    press(), so the report is timed by the press, not by Send."""
+    moment = moment or {}
+    if picture is None:
+        picture = moment.get("picture")
     from StatsUI import GlassPanel
     panel = GlassPanel(owner, "Report a bug", size=(460, 360), pill_text="Bug report")
     panel.add_style(STYLE)
     col = QVBoxLayout(panel.content)
     col.setContentsMargins(18, 12, 18, 14)
     col.setSpacing(8)
-    intro = QLabel("What happened, and what did you expect? A few words is plenty.")
+    pressed = moment.get("pressed_at")
+    intro = QLabel("What happened, and what did you expect? A few words is plenty."
+                   + (f" The report is stamped {pressed:%H:%M:%S}, when you pressed the button." if pressed else ""))
     intro.setWordWrap(True)
     col.addWidget(intro)
     note = QPlainTextEdit()
@@ -100,7 +117,7 @@ def open_report_panel(owner, picture=None):
         def work():
             try:
                 import bug_report
-                sent, message, path = bug_report.report(text, picture)
+                sent, message, path = bug_report.report(text, picture, moment)
             except Exception as exc:
                 sent, message, path = False, str(exc), ""
             done.finished.emit(bool(sent), str(message), str(path or ""))

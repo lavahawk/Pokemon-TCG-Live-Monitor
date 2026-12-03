@@ -15588,7 +15588,7 @@ class StatsWindow(QWidget):
     def _report_bug(self):
         try:
             import bug_report_ui
-            self._bug_panel = bug_report_ui.open_report_panel(self, bug_report_ui.take_picture())
+            self._bug_panel = bug_report_ui.open_report_panel(self, moment=bug_report_ui.press())
         except Exception as exc:
             QMessageBox.warning(self, "Report a bug", f"Couldn't open the bug report: {exc}")
 
