@@ -171,3 +171,6 @@ DevVault/
 .minimize_dashboard
 .last_match_notice
 .print_cache/
+
+installer/secrets/
+.bug_report_webhook

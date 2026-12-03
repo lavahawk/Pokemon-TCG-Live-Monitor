@@ -226,6 +226,23 @@ if ($Edition -eq "ai") {
 if ($edText -match 'sk-[A-Za-z0-9_-]{16,}') { throw "edition.py contains something that looks like an OpenAI key." }
 Info "Edition: $Edition"
 
+# ── Bug reports ──────────────────────────────────────────────────────────
+# The Discord webhook that Report a bug posts to lives only in an untracked
+# file (installer\secrets, kept out of the public repo) and goes into the
+# staged bug_report.py here.
+$hookFile = Join-Path $PSScriptRoot "secrets\bug_report_webhook.txt"
+if (Test-Path $hookFile) {
+    $hook = (Get-Content $hookFile -Raw).Trim()
+    if ($hook -notmatch '^https://(discord|discordapp)\.com/api/webhooks/\d+/[\w-]+$') { throw "secrets\bug_report_webhook.txt isn't a Discord webhook URL." }
+    $brFile = Join-Path $Stage "bug_report.py"
+    $brText = Get-Content $brFile -Raw
+    if ($brText -notmatch 'DISCORD_WEBHOOK = ""') { throw "bug_report.py: DISCORD_WEBHOOK line not found." }
+    Set-Content -Path $brFile -Value ($brText -replace 'DISCORD_WEBHOOK = ""', "DISCORD_WEBHOOK = `"$hook`"") -NoNewline -Encoding UTF8
+    Info "Bug reports: Discord webhook set"
+} else {
+    Write-Warning "No installer\secrets\bug_report_webhook.txt: Report a bug will only save the zip."
+}
+
 # ── 4. Smoke test ────────────────────────────────────────────────────────
 if ($SkipSmokeTest) {
     Write-Warning "Smoke test skipped."
