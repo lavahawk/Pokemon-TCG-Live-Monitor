@@ -186,6 +186,31 @@ def _lines_since(text, since, until="9999"):
     return out
 
 
+CHROMIUM = re.compile(r"^\[\d+:\d+:(\d{2})(\d{2})/(\d{2})(\d{2})(\d{2})\.\d+:")
+
+
+def _overlay_lines_since(text, now, since):
+    """overlay_error.log has no stamps on its Python tracebacks, only Chromium's
+    lines do (MMDD/HHMMSS): a traceback belongs to the stamp line before it, so
+    months-old tracebacks aren't reported as recent."""
+    out = []
+    keep = False
+    for line in (text or "").splitlines():
+        m = CHROMIUM.match(line)
+        if m:
+            mo, d, h, mi, sec = map(int, m.groups())
+            try:
+                at = datetime(now.year, mo, d, h, mi, sec)
+                if at > now:
+                    at = at.replace(year=now.year - 1)
+                keep = at >= since
+            except ValueError:
+                keep = False
+        if keep:
+            out.append(line)
+    return out
+
+
 def diagnose(logs, now=None):
     """logs: {file name: text}. Returns [(title, detail, [example lines])],
     the most telling first."""
@@ -268,7 +293,7 @@ def diagnose(logs, now=None):
 
     errors = []
     for name in ("monitor.log", "limitless.log", "overlay_error.log", "monitor_crash.log", "autoclicker.log"):
-        lines = _lines_since(logs.get(name, ""), since, until) if name != "overlay_error.log" else (logs.get(name, "") or "").splitlines()[-400:]
+        lines = _lines_since(logs.get(name, ""), since, until) if name != "overlay_error.log" else _overlay_lines_since(logs.get(name, ""), now, now - timedelta(hours=DIAG_HOURS))
         bad = [l for l in lines if re.search(r"Traceback|Exception|Error:|error:|\bfailed:|crashed", l)
                and not re.match(r"\[\d+:\d+:\d{4}/", l)            # Chromium's own log lines
                and not re.search(r"js:|DevTools|text check failed|Menu OCR", l)]
