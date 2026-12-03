@@ -208,29 +208,52 @@ function el(tag, cls, text) {
   return node;
 }
 
-// What's shown, not what's copied: a Trainer or Energy in several printings is
-// one entry (the printing with the most copies gives the picture); Pokémon of
-// one name can differ, so their printings stay apart but side by side.
-function stacked(sections) {
+// What's shown, not what's copied. Printings with the same card text (Limitless's
+// "Int. Prints", prints_v1.txt: shown print first) are one entry with the counts
+// added up and the newest regular-art picture, like Limitless's "Use default art".
+// A print the table doesn't know: Trainers and Energy still stack by name (the
+// most-copied print gives the picture); Pokémon of one name can differ, so they
+// only sit side by side.
+function printGroups(text) {
+  const shown = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim() || line.startsWith("#")) continue;
+    const prints = line.split("|");
+    for (const p of prints) shown.set(p.trim().toUpperCase(), prints[0].trim());
+  }
+  return shown;
+}
+
+function stacked(sections, shown = new Map()) {
   return sections.map((cards, i) => {
     const groups = new Map();
     for (const c of cards) {
-      const key = i === 0 ? c.name : c.name.toLowerCase();
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(c);
+      const head = shown.get(`${c.set} ${c.number}`.toUpperCase());
+      // the game exports one print on two lines at times (3 + 1 Gastly POR 48)
+      const key = head ? "=" + head : i === 0 ? `#${c.name}|${c.set} ${c.number}`.toUpperCase() : "~" + c.name.toLowerCase();
+      if (!groups.has(key)) groups.set(key, { head, cards: [] });
+      groups.get(key).cards.push(c);
     }
     const out = [];
-    for (const group of groups.values()) {
-      if (i === 0 || group.length === 1) { out.push(...group); continue; }
-      const top = group.reduce((a, b) => (b.qty > a.qty ? b : a));
-      out.push({ ...top, qty: group.reduce((n, c) => n + c.qty, 0) });
+    for (const { head, cards: group } of groups.values()) {
+      const qty = group.reduce((n, c) => n + c.qty, 0);
+      if (head) {
+        const [set, number] = head.split(" ");
+        out.push({ ...group[0], set, number, qty });
+      } else if (group.length === 1) {
+        out.push(group[0]);
+      } else if (i === 0) {
+        out.push({ ...group[0], qty });
+      } else {
+        out.push({ ...group.reduce((a, b) => (b.qty > a.qty ? b : a)), qty });
+      }
     }
     return out;
   });
 }
 
-function render(sections, name) {
-  sections = stacked(sections);
+function render(sections, name, shown) {
+  sections = stacked(sections, shown);
   const total = sections.flat().reduce((n, c) => n + c.qty, 0);
   if (total < 40 || total > 70) throw new Error("the link doesn't hold a full deck");
   $("name").textContent = name || "shared deck";
@@ -460,11 +483,13 @@ function openApp(url) {
     const [token, rawName = ""] = hash.split("~");
     // control characters, < >, and invisible bidi controls (a name can't pose as another)
     const name = decodeURIComponent(rawName).replace(/[\x00-\x1f<>\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").slice(0, 40);
+    const printsText = fetch("prints_v1.txt", { cache: "no-cache" })
+      .then(r => (r.ok ? r.text() : "")).catch(() => "");   // only changes how the list looks
     const tableText = await (await fetch("cards_v1.txt", { cache: "force-cache" })).text();
     const table = tableText.split(/\r?\n/).filter(l => l.trim() && !l.startsWith("#"));
     const sections = await decode(token, table);
     const text = exportText(sections);
-    const imgs = render(sections, name);
+    const imgs = render(sections, name, printGroups(await printsText));
     $("actions").hidden = false;
     const appUrl = "ptcglmonitor://d#" + hash;
     $("open").href = appUrl;

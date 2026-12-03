@@ -1,0 +1,49 @@
+# Keeps the share page's print table (docs/d/prints_v1.txt) up to date with
+# new sets and reprints: rebuilds it from Limitless every week and commits it
+# when it changed. The page loads the table fresh, so no app release is needed.
+name: Print groups
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"      # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: print-groups
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Card pages already read (up to 60 days old) aren't asked for again.
+      - uses: actions/cache@v4
+        with:
+          path: .print_cache
+          key: print-cache-${{ github.run_id }}
+          restore-keys: print-cache-
+
+      - name: Build the table
+        run: python -u make_print_groups.py --cache .print_cache
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- docs/d/prints_v1.txt; then
+            echo "No change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/d/prints_v1.txt
+          git commit -m "Print groups: new sets and reprints from Limitless"
+          git push
