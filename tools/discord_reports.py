@@ -79,6 +79,8 @@ def findings(diagnosis):
 
 
 def labels_for(found, note):
+    if note.strip().lower().startswith("test"):
+        return ["bug-report", "test-report"]   # trying the button out: no fix run
     if found and all(any(f.startswith(s) for s in SETUP_ONLY) for f in found):
         return ["bug-report", "setup"]
     if found or note.strip():
@@ -145,7 +147,8 @@ def ensure_labels():
                               ("auto-fix", "5319e7", "Claude works on it and opens a PR"),
                               ("setup", "fbca04", "The tester's setup, not the code"),
                               ("needs-info", "c5def5", "No note and nothing found in the logs"),
-                              ("needs-human", "b60205", "Claude made no PR: see its comment")):
+                              ("needs-human", "b60205", "Claude made no PR: see its comment"),
+                              ("test-report", "ededed", "A note starting with 'test': no fix run")):
         subprocess.run(["gh", "label", "create", name, "--color", color, "--description", desc],
                        capture_output=True, text=True)
 
@@ -170,6 +173,7 @@ def sync():
             except Exception as exc:
                 print(f"  (couldn't start the fix workflow: {exc})")
         what = {"auto-fix": "Claude is on it; a fix PR will follow for review.",
+                "test-report": "Test report (the note starts with \"test\"): filed, no fix run.",
                 "setup": "Looks like a setup problem on the tester's PC, not the code (see the diagnosis).",
                 "needs-info": "Nothing found in the logs and no note: ask the tester what happened."}
         reason = next((what[l] for l in labels if l in what), "")

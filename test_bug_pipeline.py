@@ -41,6 +41,12 @@ def test_setup_only_is_not_sent_to_claude():
     assert D.issue_for(MSG, ATT, files)[2] == ["bug-report", "setup"]
 
 
+def test_a_test_note_starts_no_fix_run():
+    files = D.unpack(_zip({"diagnosis.txt": "v\n\n* Auto-export kept retrying and gave up: 2 times\n",
+                           "note.txt": "Test from the live app"}))
+    assert D.issue_for(MSG, ATT, files)[2] == ["bug-report", "test-report"]
+
+
 def test_nothing_to_go_on_asks_for_info():
     files = D.unpack(_zip({"diagnosis.txt": "v\n\nNo known problem found in the last 48 h of logs.\n"}))
     assert D.issue_for(MSG, ATT, files)[2] == ["bug-report", "needs-info"]
