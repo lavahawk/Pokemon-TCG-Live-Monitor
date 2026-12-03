@@ -1035,6 +1035,28 @@ class MinimalOverlay(QWidget):
             _dbg(f"restack error: {exc}")
         self._poll_pet()
         self._poll_ball_hint()
+        self._poll_tester_mode()
+
+    def _poll_tester_mode(self):
+        """The HUD's ⚑ (Report a bug) shows while tester mode is on."""
+        try:
+            wanted = bool(_overlay_setting("tester_mode", False))
+            if self.bug_label.isVisible() != wanted:
+                self.bug_label.setVisible(wanted)
+                self.adjustSize()
+        except Exception as exc:
+            _dbg(f"tester mode poll error: {exc}")
+
+    def report_bug(self):
+        """Picture of the game first (before the panel covers it), then the
+        Report a bug panel over the game."""
+        try:
+            import bug_report_ui
+            picture = bug_report_ui.take_picture()
+            owner = self._ensure_stats_window()
+            self._bug_panel = bug_report_ui.open_report_panel(owner, picture)
+        except Exception as exc:
+            _dbg(f"report bug failed: {exc}")
 
     # The buddy hint: the mini GUI's ball rocks like a Pokeball with something
     # inside, rarely - after a game, 1 in 4 times, once, at a random moment
@@ -2015,6 +2037,15 @@ class MinimalOverlay(QWidget):
         self.stats_label.mouseDoubleClickEvent = lambda e: self.confirm_reset_today_stats()
         stats_layout.addWidget(self.stats_label)
         
+        # Tester mode: report a bug right now (bug_report.py)
+        self.bug_label = QLabel("⚑")
+        self.bug_label.setObjectName("bug")
+        self.bug_label.setToolTip("Report a bug (tester mode): sends the logs and a picture of the game now")
+        self.bug_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.bug_label.mousePressEvent = lambda e: self.report_bug()
+        self.bug_label.setVisible(False)
+        stats_layout.addWidget(self.bug_label)
+
         # Small arrow indicator (clickable)
         self.arrow_label = QLabel("▲")
         self.arrow_label.setObjectName("arrow")
@@ -2055,10 +2086,19 @@ class MinimalOverlay(QWidget):
                 font-size: %dpx;
                 background-color: transparent;
             }
+            QLabel#bug {
+                color: #E8A33D;
+                font-family: 'Segoe UI Symbol', 'Segoe UI', Arial;
+                font-size: %dpx;
+                background-color: transparent;
+            }
+            QLabel#bug:hover {
+                color: #FFC56B;
+            }
             QLabel#arrow:hover {
                 color: #FFFFFF;
             }
-        """ % (round(11 * k), round(9 * k)))
+        """ % (round(11 * k), round(9 * k), round(10 * k)))
     
     def load_stats(self):
         """Load stats from database and files"""

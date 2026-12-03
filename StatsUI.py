@@ -11070,6 +11070,28 @@ class StatsWindow(QWidget):
             tools.addWidget(btn, i // 3, i % 3)
         debug_layout.addLayout(tools)
 
+        # Tester mode: a ⚑ on the HUD that reports a bug the moment it happens.
+        tester_row = QHBoxLayout()
+        tester_row.setSpacing(10)
+        self.tester_mode_checkbox = QCheckBox("Tester mode: a ⚑ Report a bug button on the HUD")
+        self.tester_mode_checkbox.setObjectName("settingsCheck")
+        self.tester_mode_checkbox.setToolTip(infotip.tip(
+            "Report a bug the moment it happens",
+            "Click the ⚑ next to the HUD's arrow: the app sends its logs, your last battle logs and a "
+            "picture of the game to the developer, with a note if you want, and checks the logs "
+            "for known problems. Shows within a few seconds."))
+        self.tester_mode_checkbox.setChecked(bool(self.app_settings.get("tester_mode", False)))
+        self.tester_mode_checkbox.toggled.connect(
+            lambda checked: self._save_app_setting("tester_mode", bool(checked)))
+        tester_row.addWidget(self.tester_mode_checkbox, 1)
+        report_btn = QPushButton("Report a bug")
+        report_btn.setObjectName("settingsBtn")
+        report_btn.setFixedHeight(34)
+        report_btn.setToolTip("Send the logs and a picture of the game to the developer")
+        report_btn.clicked.connect(self._report_bug)
+        tester_row.addWidget(report_btn)
+        debug_layout.addLayout(tester_row)
+
         self.debug_status_label = QLabel("")
         self.debug_status_label.setObjectName("settingsDesc")
         self.debug_status_label.setWordWrap(True)
@@ -15562,6 +15584,13 @@ class StatsWindow(QWidget):
             self.db.delete_import(import_id)
             self._refresh_import_table()
             QTimer.singleShot(0, self.load_stats)
+
+    def _report_bug(self):
+        try:
+            import bug_report_ui
+            self._bug_panel = bug_report_ui.open_report_panel(self, bug_report_ui.take_picture())
+        except Exception as exc:
+            QMessageBox.warning(self, "Report a bug", f"Couldn't open the bug report: {exc}")
 
     def _save_app_setting(self, key, value):
         self.app_settings = load_app_settings()
