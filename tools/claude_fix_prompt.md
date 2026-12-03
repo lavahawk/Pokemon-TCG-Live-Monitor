@@ -3,7 +3,7 @@ You are fixing one bug in Pokémon TCG Live Monitor, a Windows desktop app
 clicks BATTLE LOG -> export at the end of each battle, reads the battle log
 from the clipboard and keeps stats.
 
-`agent.md` in the repo root explains the app's processes, where each
+`CLAUDE.md` in the repo root explains the app's processes, where each
 subsystem lives, how to test and the rules; read it first.
 
 The bug came in through the app's Report a bug button. Everything about it is
