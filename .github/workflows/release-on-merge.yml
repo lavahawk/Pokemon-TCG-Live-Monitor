@@ -1,0 +1,104 @@
+# Ships a reviewed fix: when you merge a PR labelled auto-fix (opened by
+# claude-fix.yml), this bumps the patch version, adds the PR's release note,
+# runs the tests, builds the installer on Windows and publishes the GitHub
+# release. The app's update check then offers it to everyone.
+# Run it by hand (Actions -> Release on merge -> Run workflow) to ship main as is.
+name: Release on merge
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      note:
+        description: "Release note (one line)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true && contains(github.event.pull_request.labels.*.name, 'auto-fix'))
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install the build tools
+        run: |
+          python -m pip install -r requirements.txt
+          choco install innosetup tesseract -y --no-progress > /dev/null
+
+      - name: Release note
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          NOTE: ${{ inputs.note }}
+        run: |
+          python - <<'EOF' > .release_note.txt
+          import os, re
+          body = os.environ.get("PR_BODY") or ""
+          m = re.search(r"<!-- release-note: (.*?) -->", body)
+          print((os.environ.get("NOTE") or (m.group(1) if m else "") or os.environ.get("PR_TITLE") or "Bug fixes.").strip())
+          EOF
+          cat .release_note.txt
+
+      - name: Tests
+        run: python run_tests.py
+
+      - name: Bump the version
+        id: bump
+        run: |
+          version=$(python tools/release_bump.py "$(cat .release_note.txt)")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.py RELEASE_NOTES_v*.md
+          git commit -m "Version $version: $(cat .release_note.txt | cut -c1-200)"
+
+      - name: Build the installer
+        shell: pwsh
+        env:
+          BUG_REPORT_WEBHOOK: ${{ secrets.BUG_REPORT_WEBHOOK }}
+        run: |
+          if ($env:BUG_REPORT_WEBHOOK) {
+            New-Item -ItemType Directory -Force installer\secrets | Out-Null
+            Set-Content -Path installer\secrets\bug_report_webhook.txt -Value $env:BUG_REPORT_WEBHOOK -NoNewline
+          }
+          $env:Path = "C:\Program Files (x86)\Inno Setup 6;C:\Program Files\Tesseract-OCR;" + $env:Path
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer\build_installer.ps1 -Edition free
+          Remove-Item installer\secrets -Recurse -Force -ErrorAction SilentlyContinue
+
+      - name: Push, tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          git push origin HEAD:main
+          git tag -a "v$VERSION" -m "Version $VERSION"
+          git push origin "v$VERSION"
+          notes=$(ls RELEASE_NOTES_v*.md | sort -V | tail -1)
+          gh release create "v$VERSION" --title "Version $VERSION" --notes-file "$notes" \
+            "installer/Output/PokemonTCGLiveMonitor-$VERSION-Free-Setup.exe" \
+            "installer/Output/PokemonTCGLiveMonitor-$VERSION-Free-Setup.exe.sha256"

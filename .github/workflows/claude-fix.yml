@@ -1,0 +1,181 @@
+# Claude works on a bug report (an issue with the auto-fix label): reads the
+# tester's logs, fixes the code with a test, and this workflow opens a PR for
+# you to review. Nothing ships until you merge it (release-on-merge.yml).
+#
+# Claude only edits files and runs the tests. The workflow does the git work,
+# so commits carry no Claude lines and branches are fix/issue-N. The GitHub
+# and Discord tokens are never in Claude's step.
+name: Claude fix
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Issue number"
+        required: true
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: claude-fix-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'auto-fix'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install the app's packages, Tesseract and Claude Code
+        run: |
+          python -m pip install -r requirements.txt
+          choco install tesseract -y --no-progress > /dev/null || echo "Tesseract not installed (OCR tests may skip)"
+          npm install -g @anthropic-ai/claude-code
+
+      - name: Get the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .fix
+          gh issue view "$ISSUE" --json number,title,body,labels > .fix/issue.json
+          gh issue comment "$ISSUE" --body "Claude is working on this: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Get the report zip
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ vars.DISCORD_CHANNEL_ID }}
+        run: |
+          msg=$(python -c "import json,re;b=json.load(open('.fix/issue.json',encoding='utf-8'))['body'] or '';m=re.search(r'<!-- discord-message: (\d+) -->',b);print(m.group(1) if m else '')")
+          if [ -n "$msg" ]; then python tools/discord_reports.py fetch "$msg" .fix/report; else echo "No report zip linked."; fi
+
+      - name: Tests before
+        run: python run_tests.py > .fix/tests_before.txt 2>&1 || true; tail -3 .fix/tests_before.txt
+
+      - name: Claude
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          cat > .fix/settings.json <<'EOF'
+          {
+            "includeCoAuthoredBy": false,
+            "permissions": {
+              "deny": ["Edit(.github/**)", "Write(.github/**)", "Edit(installer/**)", "Write(installer/**)",
+                       "Edit(tools/**)", "Write(tools/**)", "Edit(version.py)", "WebFetch", "WebSearch"]
+            }
+          }
+          EOF
+          claude -p "$(cat tools/claude_fix_prompt.md)" \
+            --settings .fix/settings.json \
+            --allowedTools "Read,Glob,Grep,Edit,Write,Bash(python run_tests.py*),Bash(python test_*),Bash(python bug_report.py diagnose*),Bash(git diff*),Bash(git status*),Bash(git log*)" \
+            --max-turns 80 > .fix/claude.txt 2>&1 || echo "Claude exited with $?"
+          tail -40 .fix/claude.txt
+
+      - name: Check the change
+        id: check
+        run: |
+          git status --porcelain -- . ':!.fix' > .fix/changed.txt
+          cat .fix/changed.txt
+          if [ ! -s .fix/changed.txt ] || [ ! -f .fix/summary.md ]; then echo "result=no_fix" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Claude may not touch the workflows, installer, tools or version.
+          if grep -E ' (\.github/|installer/|tools/|version\.py|RELEASE_NOTES)' .fix/changed.txt; then
+            echo "result=blocked" >> "$GITHUB_OUTPUT"; exit 0; fi
+          python run_tests.py > .fix/tests_after.txt 2>&1 || true
+          tail -3 .fix/tests_after.txt
+          # No test file that passed before may fail now.
+          grep '^FAIL' .fix/tests_before.txt | awk '{print $2}' | sort > .fix/fail_before.txt || true
+          grep '^FAIL' .fix/tests_after.txt | awk '{print $2}' | sort > .fix/fail_after.txt || true
+          comm -13 .fix/fail_before.txt .fix/fail_after.txt > .fix/new_failures.txt
+          if [ -s .fix/new_failures.txt ]; then echo "result=tests" >> "$GITHUB_OUTPUT"; else echo "result=ok" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Open the PR
+        if: steps.check.outputs.result == 'ok'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ vars.DISCORD_CHANNEL_ID }}
+        run: |
+          title=$(grep -m1 '^TITLE:' .fix/summary.md | sed 's/^TITLE: *//' | tr -d '\r' | cut -c1-120)
+          note=$(grep -m1 '^RELEASE NOTE:' .fix/summary.md | sed 's/^RELEASE NOTE: *//' | tr -d '\r' | cut -c1-300)
+          [ -n "$title" ] || title="Fix for #$ISSUE"
+          branch="fix/issue-$ISSUE-$GITHUB_RUN_ID"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add -A -- . ':!.fix'
+          git commit -m "$title" -m "Fixes #$ISSUE"
+          git push origin "$branch"
+          {
+            echo "Fixes #$ISSUE"
+            echo
+            echo "<!-- release-note: $note -->"
+            echo "**Release note:** $note"
+            echo
+            sed -e '/^RELEASE NOTE:/d' -e '/^TITLE:/d' .fix/summary.md
+            echo
+            echo "**Tests** (run by the workflow after the change):"
+            echo '```text'
+            tail -3 .fix/tests_after.txt
+            echo '```'
+            echo
+            echo "Merging this releases a new version (release-on-merge.yml). Check it against the real game first if the fix touches screen reading or clicks."
+          } > .fix/pr.md
+          url=$(gh pr create --base main --head "$branch" --title "$title" --body-file .fix/pr.md --label auto-fix)
+          gh issue comment "$ISSUE" --body "Fix ready for review: $url"
+          python tools/discord_reports.py notify "$ISSUE" "Fix ready for review: $url" || true
+
+      - name: Explain why there's no PR
+        if: steps.check.outputs.result != 'ok'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.check.outputs.result }}
+        run: |
+          {
+            case "$RESULT" in
+              no_fix)  echo "**No code change.** Claude's findings:"; echo; cat .fix/no_fix.md 2>/dev/null || tail -30 .fix/claude.txt ;;
+              blocked) echo "**Not opened:** the change touched files Claude may not edit:"; echo '```'; cat .fix/changed.txt; echo '```' ;;
+              tests)   echo "**Not opened:** tests that passed before fail with the change:"; echo '```'; cat .fix/new_failures.txt; echo '```' ;;
+            esac
+            echo
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } > .fix/comment.md
+          gh issue comment "$ISSUE" --body-file .fix/comment.md
+          gh issue edit "$ISSUE" --add-label needs-human || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: claude-fix-${{ env.ISSUE }}
+          path: |
+            .fix/claude.txt
+            .fix/summary.md
+            .fix/no_fix.md
+            .fix/tests_before.txt
+            .fix/tests_after.txt
+          if-no-files-found: ignore
+          retention-days: 14
