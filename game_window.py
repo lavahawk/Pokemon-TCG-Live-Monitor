@@ -308,6 +308,54 @@ def capture_window(hwnd, reuse=True):
         return None, None
 
 
+def _token_elevated(process_handle):
+    import ctypes
+    from ctypes import wintypes
+    advapi32 = ctypes.windll.advapi32
+    advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    ctypes.windll.kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(process_handle, 0x0008, ctypes.byref(token)):   # TOKEN_QUERY
+        return None
+    try:
+        elevated, size = wintypes.DWORD(), wintypes.DWORD()
+        if not advapi32.GetTokenInformation(token, 20, ctypes.byref(elevated), 4, ctypes.byref(size)):  # TokenElevation
+            return None
+        return bool(elevated.value)
+    finally:
+        ctypes.windll.kernel32.CloseHandle(token)
+
+
+def clicks_blocked(hwnd):
+    """True when the game runs as administrator and this app doesn't: Windows
+    then drops every click and key the app sends to it (UIPI). None if unknown."""
+    if os.name != "nt" or not hwnd:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        mine = _token_elevated(kernel32.GetCurrentProcess())
+        if mine:
+            return False
+        pid = wintypes.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        handle = kernel32.OpenProcess(0x1000, False, pid.value)   # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            game = _token_elevated(handle)
+        finally:
+            kernel32.CloseHandle(handle)
+        return None if game is None or mine is None else bool(game)
+    except Exception:
+        return None
+
+
 def is_foreground(hwnd):
     """True if hwnd (or a window it owns) is the foreground window."""
     if not WIN32_AVAILABLE or not hwnd:

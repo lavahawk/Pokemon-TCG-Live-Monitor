@@ -1857,6 +1857,13 @@ class MinimalOverlay(QWidget):
                 if kind in (Qt.WindowType.Popup, Qt.WindowType.ToolTip) or widget.isModal():
                     continue   # menus, tooltips, modal boxes: Qt's own
                 names = {cls.__name__ for cls in type(widget).__mro__}
+                if "OpponentDeckWindow" in names:
+                    # Read while playing: over the game like the notices (it
+                    # was put above the game once, and the first click into
+                    # the game sent it behind - minimize the game to see it).
+                    if not widget.isMinimized():
+                        notices.append(int(widget.winId()))
+                    continue
                 if names & {"GlassPanel", "ResizeGhost"}:
                     continue   # the dashboard's panels and resize outline: above the dashboard
                 if names & NOTICE_CLASSES:

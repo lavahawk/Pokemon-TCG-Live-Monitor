@@ -48,6 +48,31 @@ def test_chat_not_in_use_sits_under_the_notice():
     assert chat in calls[0][0]
 
 
+class OpponentDeckWindow(QWidget):   # stands in for StatsUI.OpponentDeckWindow (a GlassPanel)
+    pass
+
+
+def test_opponent_decklist_stays_over_the_game():
+    deck = OpponentDeckWindow()
+    deck.show()
+    calls = []
+    real = (game_window.keep_above_game, game_window.is_above, O.win32gui.GetForegroundWindow)
+    game_window.keep_above_game = lambda hwnds, anchor, own=True: calls.append((list(hwnds), own))
+    game_window.is_above = lambda a, b: False
+    O.win32gui.GetForegroundWindow = lambda: 0
+    hud = types.SimpleNamespace(game_hwnd=1, stats_window=None, isVisible=lambda: True)
+    try:
+        O.MinimalOverlay._keep_above_game(hud)
+        assert (int(deck.winId()) in calls[-1][0]) and calls[-1][1] is False, calls   # not owned: keeps its taskbar button
+        calls.clear()
+        deck.showMinimized()
+        O.MinimalOverlay._keep_above_game(hud)
+        assert all(int(deck.winId()) not in c[0] for c in calls), "a minimized decklist was put back up"
+    finally:
+        game_window.keep_above_game, game_window.is_above, O.win32gui.GetForegroundWindow = real
+        deck.close()
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in list(globals().items()):

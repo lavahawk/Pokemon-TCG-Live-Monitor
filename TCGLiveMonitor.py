@@ -395,11 +395,45 @@ def clipboard_sequence():
 
 
 def read_clipboard():
+    """The clipboard's text; "" when it holds no text, None when it couldn't
+    be read (another program had it open for more than pyperclip's 0.5 s)."""
     try:
         import pyperclip
         return pyperclip.paste() or ""
     except Exception:
+        return None
+
+
+def clipboard_holder():
+    """Name of the program that has the clipboard open, if any (for the log)."""
+    if os.name != "nt":
         return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        user32.GetOpenClipboardWindow.restype = wintypes.HWND
+        hwnd = user32.GetOpenClipboardWindow()
+        if not hwnd:
+            return ""
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        handle = kernel32.OpenProcess(0x1000, False, pid.value)   # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return f"pid {pid.value}"
+        try:
+            buf = ctypes.create_unicode_buffer(260)
+            size = wintypes.DWORD(260)
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return os.path.basename(buf.value)
+        finally:
+            kernel32.CloseHandle(handle)
+        return f"pid {pid.value}"
+    except Exception:
+        return ""
+
+
+CLIPBOARD_READ_TRIES = 20   # x CLIPBOARD_POLL_S: keep trying a change we couldn't read
 
 
 # ───────────────────────────── helpers ─────────────────────────────
@@ -1015,8 +1049,24 @@ class Monitor:
 
             seq = clipboard_sequence()
             if seq is None or seq != last_seq:
-                last_seq = seq
                 text = read_clipboard()
+                if text is None and seq is not None:
+                    # Another program has the clipboard open (a clipboard
+                    # manager, a browser...): read this change again next
+                    # time, or a battle log copied right now is lost.
+                    tries = getattr(self, "_clip_tries", 0) + 1
+                    self._clip_tries = tries
+                    if tries == 2:
+                        holder = clipboard_holder()
+                        log("Couldn't read the clipboard" + (f" ({holder} has it open)" if holder else "")
+                            + " - trying again.")
+                    if tries < CLIPBOARD_READ_TRIES:
+                        time.sleep(CLIPBOARD_POLL_S)
+                        continue
+                    log("Gave up reading a clipboard change.")
+                self._clip_tries = 0
+                last_seq = seq
+                text = text or ""
                 if seq is None:
                     # Non-Windows fallback: only act on content changes.
                     if text == getattr(self, "_last_text", None):

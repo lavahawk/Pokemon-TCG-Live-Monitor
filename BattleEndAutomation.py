@@ -692,4 +692,23 @@ class BattleEndAutomation(threading.Thread):
         if not self._captured_since(seen_at):
             self.log(f"Export not confirmed after {SEQUENCE_MAX_S}s "
                      f"({opens} BATTLE LOG and {exports} export clicks).")
+            self._explain_failed_export(hwnd, opens, exports)
         return self._captured_since(seen_at)
+
+    def _explain_failed_export(self, hwnd, opens, exports):
+        """One line on why, so a player's log says what to change."""
+        if exports == 0 and opens >= 2:
+            from game_window import clicks_blocked
+            if clicks_blocked(hwnd):
+                self.log("Pokémon TCG Live is running as administrator, so Windows blocks the app's clicks. "
+                         "Start the game normally (not as administrator) to have battle logs saved.")
+            else:
+                self.log("The BATTLE LOG clicks never opened the export box.")
+        elif exports:
+            try:
+                from TCGLiveMonitor import clipboard_holder
+                holder = clipboard_holder()
+            except Exception:
+                holder = ""
+            self.log("Export was clicked but no battle log reached the clipboard"
+                     + (f" ({holder} had it open)." if holder else "."))
