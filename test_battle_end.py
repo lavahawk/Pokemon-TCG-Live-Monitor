@@ -18,6 +18,7 @@ class Fake:
         B.is_foreground = lambda hwnd: foreground
         B.can_cover_continue = lambda hwnd, rect=None: foreground or on_screen
         B.reads_battle_log = self._ocr
+        B.bring_to_front = lambda hwnd: False
         self.text_ok = text_ok
         self.auto = B.BattleEndAutomation(
             self.events.append,
@@ -297,6 +298,21 @@ def test_end_screen_unfocused_is_covered_before_waiting_for_focus():
     assert f.events.index(("show", 0)) < f.events.index(("close", "blocker"))
     assert any("not in foreground" in str(e) for e in f.events)
     B.FOREGROUND_WAIT_S = 20
+
+
+def test_end_screen_brings_the_game_forward_when_covered():
+    # A browser had the focus: with Continue covered the game is brought
+    # to the front instead of skipping the export.
+    f = Fake(0.98, foreground=False, on_screen=True)
+    state = {"front": False}
+    B.is_foreground = lambda hwnd: state["front"]
+    B.bring_to_front = lambda hwnd: state.update(front=True) or True
+    B.FOCUS_AFTER_S = 0
+    f.auto._click_sequence = lambda *a: True
+    f.auto._handle_end_screen(1, None, RECT, (100, 200, 0.98))
+    B.FOCUS_AFTER_S = 2
+    assert not any("not in foreground" in str(e) for e in f.events)
+    assert any("Brought the game" in str(e) for e in f.events)
 
 
 def test_stage_signals_on_synthetic_frames():

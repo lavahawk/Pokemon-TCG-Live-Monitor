@@ -47,7 +47,7 @@ import numpy as np
 import ocr_debug
 from AutoClicker import AutoClicker
 from BattleState import battle_signals, check_hud, white_flash
-from game_window import GameWindowCache, can_cover_continue, is_foreground, is_game_process_running
+from game_window import GameWindowCache, bring_to_front, can_cover_continue, is_foreground, is_game_process_running
 
 BATTLE_LOG = "battle_log"
 EXPORT = "battle_log_export"
@@ -102,6 +102,7 @@ HUD_BACK_S = 1.0
 WHITE_AFTER_HUD_S = 12
 USER_EXPORT_GRACE_S = 25
 FOREGROUND_WAIT_S = 20
+FOCUS_AFTER_S = 2      # then the game is brought to the front (Continue covered)
 # The export keeps retrying until the log is on the clipboard: a click of
 # the user's can close the BATTLE LOG popup or move focus mid-sequence.
 SEQUENCE_MAX_S = 25        # under the blocker's 30 s failsafe
@@ -554,7 +555,16 @@ class BattleEndAutomation(threading.Thread):
         deadline = time.time() + FOREGROUND_WAIT_S
         if not is_foreground(hwnd):
             self.log(f"Waiting for the game to be in front (in front: {_foreground_name()}).")
+        # Continue is covered, so bringing the game forward can't press it:
+        # give the player a moment to click the game themselves, then do it
+        # (a browser in front made every export a manual one).
+        bring_at = time.time() + FOCUS_AFTER_S if self._cover is not None else None
         while not is_foreground(hwnd):
+            if bring_at is not None and time.time() >= bring_at:
+                bring_at = None
+                if bring_to_front(hwnd):
+                    self.log("Brought the game to the front for the auto-export.")
+                    break
             if time.time() > deadline or self._stop.is_set():
                 self.log("Game not in foreground - skipped auto-export (export manually).")
                 self._drop_cover()

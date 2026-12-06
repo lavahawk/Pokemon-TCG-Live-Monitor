@@ -372,6 +372,25 @@ def is_foreground(hwnd):
         return False
 
 
+def bring_to_front(hwnd):
+    """Ask Windows to put the game in front (the Alt tap lets
+    SetForegroundWindow work from a background process). True if it is now."""
+    if not WIN32_AVAILABLE or not hwnd:
+        return False
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.SetForegroundWindow(hwnd)
+        user32.keybd_event(0x12, 0, 2, 0)
+        time.sleep(0.2)
+    except Exception:
+        return False
+    return is_foreground(hwnd)
+
+
 # Where the end screen's Continue button sits, as a fraction of the window
 # (the blocker's default box is centred here).
 CONTINUE_AT = (0.50, 0.955)
