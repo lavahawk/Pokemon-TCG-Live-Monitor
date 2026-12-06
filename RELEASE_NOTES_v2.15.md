@@ -4,6 +4,7 @@
 Run **`PokemonTCGLiveMonitor-2.15.22-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
 
 ## Unreleased
+- **The opponent decklist and the friend prompt no longer flash.** Clicking the decklist (or the friend request prompt) made it jump behind other windows and back several times a second, and with the dashboard open the HUD flickered over it. They now stay put.
 - **Bug reports are stamped with the moment you press the button.** The report now carries the whole logs and a summary of what every log shows in the minutes before the press, so a fix can start from exactly what went wrong.
 
 ## What's new in 2.15.22

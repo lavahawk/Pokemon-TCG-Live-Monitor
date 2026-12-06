@@ -214,7 +214,7 @@ Info "$count files"
 # URL (never a key: the OpenAI key exists only as a Cloudflare secret).
 $EditionTag = if ($Edition -eq "free") { "Free-" } else { "" }
 $edFile = Join-Path $Stage "edition.py"
-$edText = Get-Content $edFile -Raw
+$edText = Get-Content $edFile -Raw -Encoding UTF8
 if ($Edition -eq "ai") {
     if ($edText -notmatch 'HOSTED_AI_URL = "https://[^"]+"') {
         throw "AI edition: set HOSTED_AI_URL in edition.py to the deployed proxy (ai_proxy\README.md), or build -Edition free."
@@ -235,7 +235,10 @@ if (Test-Path $hookFile) {
     $hook = (Get-Content $hookFile -Raw).Trim()
     if ($hook -notmatch '^https://(discord|discordapp)\.com/api/webhooks/\d+/[\w-]+$') { throw "secrets\bug_report_webhook.txt isn't a Discord webhook URL." }
     $brFile = Join-Path $Stage "bug_report.py"
-    $brText = Get-Content $brFile -Raw
+    # -Encoding UTF8 on the read too: Windows PowerShell reads ANSI by
+    # default, and 2.15.22 shipped bug_report.py with every "·" and "é"
+    # garbled ("Â·" in the reports).
+    $brText = Get-Content $brFile -Raw -Encoding UTF8
     if ($brText -notmatch 'DISCORD_WEBHOOK = ""') { throw "bug_report.py: DISCORD_WEBHOOK line not found." }
     Set-Content -Path $brFile -Value ($brText -replace 'DISCORD_WEBHOOK = ""', "DISCORD_WEBHOOK = `"$hook`"") -NoNewline -Encoding UTF8
     Info "Bug reports: Discord webhook set"

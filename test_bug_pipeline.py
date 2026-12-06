@@ -31,8 +31,17 @@ def test_a_code_bug_gets_auto_fix():
                            "note.txt": "it kept clicking", "system.json": json.dumps({"version": "2.15.21"})}))
     title, body, labels = D.issue_for(MSG, ATT, files)
     assert labels == ["bug-report", "auto-fix"]
-    assert title == "Bug report: Auto-export kept retrying and gave up (v2.15.21)"
+    assert title == "Bug report: it kept clicking (v2.15.21)"   # the note: what the tester saw
     assert "<!-- discord-message: 1234567890 -->" in body and "> it kept clicking" in body
+
+
+def test_no_note_titles_by_the_finding():
+    files = D.unpack(_zip({"diagnosis.txt": "v\n\n* Auto-export kept retrying and gave up: 2 times\n",
+                           "system.json": json.dumps({"version": "2.15.23", "pressed_at": "2026-12-05 21:24:36",
+                                                      "utc_offset": "UTC-05:00", "sent_at": "2026-12-05 21:25:10"})}))
+    title, body, _labels = D.issue_for(MSG, ATT, files)
+    assert title == "Bug report: Auto-export kept retrying and gave up (v2.15.23)"
+    assert "**Pressed at 2026-12-05 21:24:36 UTC-05:00**" in body and "Sent 2026-12-05 21:25:10." in body
 
 
 def test_setup_only_is_not_sent_to_claude():

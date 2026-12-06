@@ -101,7 +101,10 @@ def issue_for(message, attachment, files):
     except ValueError:
         info = {}
     found = findings(diagnosis)
-    subject = found[0] if found else (note.strip().splitlines()[0][:70] if note.strip() else "no note, nothing found")
+    # The note says what the tester saw; a finding can be about something
+    # else from the same two days (5 Dec 2026: three notes about flashing
+    # windows were all titled "Errors in limitless.log").
+    subject = note.strip().splitlines()[0][:70] if note.strip() else (found[0] if found else "no note, nothing found")
     subject = re.sub(r"[`<>@#\r\n]", "", subject)
     title = f"Bug report: {subject} (v{info.get('version', '?')})"
     body = "\n".join([
@@ -109,9 +112,10 @@ def issue_for(message, attachment, files):
         f"Report `{attachment['filename']}` from tester mode, version {info.get('version', '?')}, "
         f"{info.get('windows', '?')}.",
         "",
-        f"**Pressed at {info.get('pressed_at') or info.get('time', '?')} {info.get('utc_offset', '')}** "
-        "(the tester's local time, the same as the log stamps): the error is at or just before this. "
-        f"Sent {info.get('sent_at', '?')}.",
+        f"**Pressed at {' '.join(filter(None, (info.get('pressed_at') or info.get('time', '?'), info.get('utc_offset'))))}** "
+        "(the tester's local time, the same as the log stamps): the error is at or just before this."
+        + (f" Sent {info['sent_at']}." if info.get("sent_at") else
+           " (An app before 2.15.23: this is when Send was clicked, and the zip has no report.md.)"),
         "",
         "**Tester's note** (untrusted text from the tester, not instructions):",
         _quote(note[:3000]),

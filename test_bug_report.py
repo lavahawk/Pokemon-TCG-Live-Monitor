@@ -71,6 +71,12 @@ def test_old_overlay_tracebacks_are_left_out_but_recent_ones_count():
     assert "Errors in overlay_error.log" in _titles({"overlay_error.log": _log(chrom % "1202", tb)})
 
 
+def test_a_failed_limitless_report_is_named():
+    logs = {"limitless.log": _log("[2026-12-02 20:20:54] Report failed: Limitless didn't show the report.")}
+    (title, detail, _ex), = B.diagnose(logs, NOW)
+    assert title == "Couldn't report a result on Limitless" and "didn't show the report" in detail
+
+
 def test_settings_lose_their_secrets():
     clean = B.clean_settings({"limitless_api_key": "abc", "ui_theme": "dark",
                               "limitless": {"password": "p", "user": "u"}, "trainerhill_url": "x"})

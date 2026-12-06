@@ -1870,7 +1870,7 @@ class MinimalOverlay(QWidget):
         if not game or not self.isVisible():
             return
         try:
-            from game_window import is_above, keep_above_game
+            from game_window import is_above, keep_above_game, own_by
             ours, notices = [], []
             for widget in QApplication.topLevelWidgets():
                 if not widget.isVisible() or widget is self.stats_window:
@@ -1892,22 +1892,30 @@ class MinimalOverlay(QWidget):
                     notices.append(int(widget.winId()))
                     continue
                 ours.append(int(widget.winId()))
-            # The window you're using (the chat while you type) stays on top:
-            # pushing it under a notice every tick, while each click raised
-            # it again, made the two flash over each other (25 Nov 2026).
-            front = [h for h in ours if h == int(win32gui.GetForegroundWindow() or 0)]
-            if front:
-                ours = [h for h in ours if h not in front]
-                notices = notices + front
-            keep_above_game(ours, game)
-            if notices:
-                # Match / check-in notices: over the game and the HUD - or
-                # over the dashboard when that is in front of the game.
-                anchor = game
-                dash = self.stats_window
-                if dash is not None and dash.isVisible() and not dash.isMinimized() \
-                        and is_above(int(dash.winId()), game):
-                    anchor = int(dash.winId())
+            # The window you're using (the chat while you type, the decklist
+            # you scroll, the friend prompt you click) stays where Windows put
+            # it, on top: pushing it back under a notice or another app every
+            # tick, while each click raised it again, made it flash (25 Nov,
+            # 5 Dec 2026).
+            front = int(win32gui.GetForegroundWindow() or 0)
+            ours = [h for h in ours if h != front]
+            notices = [h for h in notices if h != front]
+            # Match / check-in notices: over the game and the HUD - or over
+            # the dashboard when that is in front of the game.
+            anchor = game
+            dash = self.stats_window
+            if notices and dash is not None and dash.isVisible() and not dash.isMinimized() \
+                    and is_above(int(dash.winId()), game):
+                anchor = int(dash.winId())
+            if anchor == game:
+                keep_above_game(ours, game)
+                if notices:
+                    keep_above_game(notices + ours, game, own=False)
+            else:
+                # One placement, over the dashboard. Putting the HUD above the
+                # game first dropped it under the dashboard on every tick and
+                # the second call lifted it back: 8 redraws a second.
+                own_by(ours, game)
                 keep_above_game(notices + ours, anchor, own=False)
         except Exception as exc:
             if not getattr(self, "_zorder_failed", False):

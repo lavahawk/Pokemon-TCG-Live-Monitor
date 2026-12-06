@@ -328,12 +328,21 @@ def diagnose(logs, now=None):
         findings.append(("Few battle logs saved",
                          f"{saved} logs saved for about {ends} battles in {DIAG_HOURS} h.", []))
 
+    # A game result the app couldn't report on Limitless: its own finding, so
+    # it isn't filed as "Errors in limitless.log" over a note about something
+    # else (all three of Cayco's reports on 5 Dec 2026 were).
+    hits, ex = grab(_lines_since(logs.get("limitless.log", ""), since, until), r"Report failed: ")
+    if hits:
+        findings.append(("Couldn't report a result on Limitless",
+                         f"{len(hits)} times (LimitlessDashboardManager._report_clicked / _verify_report). "
+                         f"Last: {hits[-1].split('Report failed: ', 1)[-1]}", ex))
+
     errors = []
     for name in ("monitor.log", "limitless.log", "overlay_error.log", "monitor_crash.log", "autoclicker.log"):
         lines = _lines_since(logs.get(name, ""), since, until) if name != "overlay_error.log" else _overlay_lines_since(logs.get(name, ""), now, now - timedelta(hours=DIAG_HOURS))
         bad = [l for l in lines if re.search(r"Traceback|Exception|Error:|error:|\bfailed:|crashed", l)
                and not re.match(r"\[\d+:\d+:\d{4}/", l)            # Chromium's own log lines
-               and not re.search(r"js:|DevTools|text check failed|Menu OCR", l)]
+               and not re.search(r"js:|DevTools|text check failed|Menu OCR|Report failed: ", l)]
         if bad:
             errors.append((name, bad))
     for name, bad in errors:

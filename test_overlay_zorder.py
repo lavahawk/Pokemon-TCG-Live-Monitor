@@ -38,9 +38,8 @@ def _keeper(foreground_of):
 
 def test_chat_in_use_is_not_pushed_under_the_notice():
     chat, toast, calls, keep = _keeper(lambda c: c)
-    first, notices = calls[0][0], calls[-1][0]
-    assert chat not in first, "the chat was put back under the notice"
-    assert chat in notices and toast in notices
+    assert all(chat not in hwnds for hwnds, _own in calls), "the window in use was moved"
+    assert toast in calls[-1][0]
 
 
 def test_chat_not_in_use_sits_under_the_notice():
@@ -71,6 +70,100 @@ def test_opponent_decklist_stays_over_the_game():
     finally:
         game_window.keep_above_game, game_window.is_above, O.win32gui.GetForegroundWindow = real
         deck.close()
+
+
+def _run(widgets, foreground=0, dash=None, dash_in_front=False):
+    """One keeper tick; returns [(hwnds, anchor, own)] and the hwnds own_by got."""
+    calls, owned = [], []
+    real = (game_window.keep_above_game, game_window.is_above, game_window.own_by, O.win32gui.GetForegroundWindow)
+    game_window.keep_above_game = lambda hwnds, anchor, own=True: calls.append((list(hwnds), anchor, own))
+    game_window.is_above = lambda a, b: dash_in_front
+    game_window.own_by = lambda hwnds, owner=None: owned.extend(hwnds)
+    O.win32gui.GetForegroundWindow = lambda: foreground
+    hud = types.SimpleNamespace(game_hwnd=1, stats_window=dash, isVisible=lambda: True)
+    try:
+        O.MinimalOverlay._keep_above_game(hud)
+    finally:
+        game_window.keep_above_game, game_window.is_above, game_window.own_by, O.win32gui.GetForegroundWindow = real
+    return calls, owned
+
+
+class FriendRequestPrompt(QWidget):   # a notice, matched by class name
+    pass
+
+
+def test_clicked_decklist_or_prompt_is_left_on_top():
+    # Cayco, 5 Dec 2026: clicking the decklist (or the friend prompt) raised it,
+    # and every tick pushed it back under the window covering the game.
+    deck, prompt, hud_bit = OpponentDeckWindow(), FriendRequestPrompt(), QWidget()
+    for w in (deck, prompt, hud_bit):
+        w.show()
+    try:
+        for clicked in (deck, prompt):
+            calls, _owned = _run([deck, prompt, hud_bit], foreground=int(clicked.winId()))
+            assert all(int(clicked.winId()) not in hwnds for hwnds, _a, _o in calls), calls
+    finally:
+        for w in (deck, prompt, hud_bit):
+            w.close()
+
+
+def test_hud_over_the_dashboard_is_placed_once():
+    # With the dashboard in front, the HUD went above the game (under the
+    # dashboard) and back over the dashboard on every tick: it flashed.
+    dash, prompt, hud_bit = QWidget(), FriendRequestPrompt(), QWidget()
+    for w in (dash, prompt, hud_bit):
+        w.show()
+    try:
+        calls, owned = _run([dash, prompt, hud_bit], dash=dash, dash_in_front=True)
+        assert [anchor for _h, anchor, _o in calls] == [int(dash.winId())], calls
+        assert int(hud_bit.winId()) in owned and int(hud_bit.winId()) in calls[0][0]
+    finally:
+        for w in (dash, prompt, hud_bit):
+            w.close()
+
+
+class _FakeUser32:
+    """A z-order (top first) for game_window.keep_above_game."""
+    def __init__(self, order, hidden=()):
+        self.order, self.hidden, self.moves = list(order), set(hidden), []
+
+    def GetWindow(self, h, cmd):
+        i = self.order.index(int(h))
+        return self.order[i - 1] if i > 0 else 0
+
+    def IsWindowVisible(self, h):
+        return int(h) not in self.hidden
+
+    def IsIconic(self, h):
+        return 0
+
+    def GetWindowLongW(self, h, idx):
+        return 0
+
+    def GetWindowLongPtrW(self, h, idx):
+        return 0
+
+    def SetWindowLongPtrW(self, h, idx, v):
+        pass
+
+    def SetWindowPos(self, h, after, *a):
+        self.moves.append(int(h))
+
+
+def test_hidden_windows_dont_count_as_covering_the_game():
+    # The IME's and Qt's hidden helper windows sit in the z-order; counting
+    # them as "another window over the game" moved our windows every tick.
+    if os.name != "nt":
+        return
+    fake = _FakeUser32([50, 11, 90, 10, 91, 1], hidden={90, 91})   # 50 other app, 10/11 ours, 1 the game
+    real = game_window._u32
+    game_window._u32 = lambda: fake
+    try:
+        assert game_window.keep_above_game([10, 11], 1, own=False) == 0 and fake.moves == []
+        fake.order = [11, 50, 10, 1]   # one of ours above another app's window: moved under it
+        assert game_window.keep_above_game([10, 11], 1, own=False) == 1 and fake.moves == [11]
+    finally:
+        game_window._u32 = real
 
 
 if __name__ == "__main__":

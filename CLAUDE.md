@@ -58,6 +58,7 @@ Bug reports:
 - `tools/discord_reports.py`: Discord to issue.
 - `.github/workflows/claude-fix.yml`, `tools/claude_fix_prompt.md`: the fix run.
 - `release-on-merge.yml`: a merged `auto-fix` PR becomes a release.
+- GitHub runs the 5-minute schedule only every few hours. On the developer's PC, the task "PTCGL Monitor bug reports" runs `tools/kick_bug_reports.pyw` every 5 minutes to start the workflow; the task uses a copy in `%USERPROFILE%\.ptcgl_monitor_dev`.
 
 Releases:
 - `version.py` is the single version.

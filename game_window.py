@@ -79,17 +79,17 @@ def keep_above_game(hwnds, game_hwnd, own=True):
     u = _u32()
     ours = {int(h) for h in hwnds if h}
     moved = 0
-    for h in ours:
-        if u.GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOPMOST:
-            u.SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
-        if own and (u.GetWindowLongPtrW(h, GWLP_HWNDPARENT) or 0) != int(game_hwnd):
-            u.SetWindowLongPtrW(h, GWLP_HWNDPARENT, int(game_hwnd))
+    own_by(ours, game_hwnd if own else None)
     # Walk up from the game: our windows right above it are in place; the
-    # first other window is what ours must stay under.
+    # first other window is what ours must stay under. Hidden windows (the
+    # IME's, Qt's title-bar helpers) sit in the z-order too but cover
+    # nothing: counting them as "other" moved windows that were already in
+    # place, every tick (flashing, 5 Dec 2026).
     in_place = set()
     above = u.GetWindow(int(game_hwnd), GW_HWNDPREV)
-    while above and int(above) in ours:
-        in_place.add(int(above))
+    while above and (int(above) in ours or not u.IsWindowVisible(above) or u.IsIconic(above)):
+        if int(above) in ours:
+            in_place.add(int(above))
         above = u.GetWindow(above, GW_HWNDPREV)
     # A topmost window (taskbar, other overlays) isn't one to slot under:
     # then ours just go to the top of the normal windows.
@@ -100,6 +100,20 @@ def keep_above_game(hwnds, game_hwnd, own=True):
         u.SetWindowPos(h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER)
         moved += 1
     return moved
+
+
+def own_by(hwnds, owner_hwnd=None):
+    """Take topmost off our windows and, with an owner, make them owned by it
+    (the game: Windows keeps them above it and hides them with it) without
+    moving them."""
+    if os.name != "nt":
+        return
+    u = _u32()
+    for h in {int(h) for h in hwnds if h}:
+        if u.GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOPMOST:
+            u.SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+        if owner_hwnd and (u.GetWindowLongPtrW(h, GWLP_HWNDPARENT) or 0) != int(owner_hwnd):
+            u.SetWindowLongPtrW(h, GWLP_HWNDPARENT, int(owner_hwnd))
 
 
 def is_above(a, b):
