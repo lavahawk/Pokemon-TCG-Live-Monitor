@@ -1,6 +1,9 @@
 # Claude works on a bug report (an issue with the auto-fix label): reads the
-# tester's logs, fixes the code with a test, and this workflow opens a PR for
-# you to review. Nothing ships until you merge it (release-on-merge.yml).
+# tester's logs, fixes the code with a test, and this workflow opens a PR.
+# A second Claude reviews it; if it says SHIP and the fix has a test, stays
+# under 300 lines and leaves screen reading and clicks alone, the PR is merged
+# and released (release-on-merge.yml). Otherwise it waits for you to merge.
+# Set the repo variable AUTO_MERGE_FIXES to "off" to always wait.
 #
 # Claude only edits files and runs the tests. The workflow does the git work,
 # so commits carry no Claude lines and branches are fix/issue-N. The GitHub
@@ -20,6 +23,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  actions: write   # starts the release after an automatic merge
 
 concurrency:
   group: claude-fix-${{ github.event.issue.number || inputs.issue }}
@@ -146,8 +150,72 @@ jobs:
             echo "Merging this releases a new version (release-on-merge.yml). Check it against the real game first if the fix touches screen reading or clicks."
           } > .fix/pr.md
           url=$(gh pr create --base main --head "$branch" --title "$title" --body-file .fix/pr.md --label auto-fix)
-          gh issue comment "$ISSUE" --body "Fix ready for review: $url"
-          python tools/discord_reports.py notify "$ISSUE" "Fix ready for review: $url" || true
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          printf '%s' "$note" > .fix/release_note.txt
+        id: pr
+
+      # A second Claude, which didn't write the fix, checks it. Only a SHIP
+      # from it plus the gates below merge and release without you.
+      - name: Review
+        id: review
+        if: steps.check.outputs.result == 'ok'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          claude -p "$(cat tools/claude_review_prompt.md)" \
+            --settings .fix/settings.json \
+            --allowedTools "Read,Glob,Grep,Bash(python run_tests.py*),Bash(python test_*),Bash(git diff*),Bash(git log*),Bash(git show*)" \
+            --max-turns 60 > .fix/review.txt 2>&1 || echo "Review exited with $?"
+          tail -40 .fix/review.txt
+          verdict=$(grep -E '^ *VERDICT:' .fix/review.txt | tail -1 | sed 's/^ *VERDICT: *//' | tr -d '\r')
+          [ -n "$verdict" ] || verdict="HOLD - the review gave no verdict"
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+
+      - name: Merge and release, or leave it for you
+        if: steps.check.outputs.result == 'ok'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_CHANNEL_ID: ${{ vars.DISCORD_CHANNEL_ID }}
+          URL: ${{ steps.pr.outputs.url }}
+          VERDICT: ${{ steps.review.outputs.verdict }}
+          AUTO_MERGE: ${{ vars.AUTO_MERGE_FIXES }}
+        run: |
+          # Gates the review can't talk its way past:
+          hold=""
+          [ "$AUTO_MERGE" = "off" ] && hold="auto-merge is off (repo variable AUTO_MERGE_FIXES)"
+          case "$VERDICT" in SHIP*) ;; *) hold="${hold:-review: $VERDICT}" ;; esac
+          files=$(git diff --name-only origin/main...HEAD)
+          # Screen reading and clicks can't be tried on a runner with no game.
+          if echo "$files" | grep -qE '^(BattleEndAutomation|AutoClicker|BattleState|end_screens|game_window|ContinueBlocker|ptcgl_import|ptcgl_friend|RankDetector)\.py$|^button_templates/|^screen_regions\.json$'; then
+            hold="${hold:-it changes screen reading or clicks, which need the real game}"; fi
+          echo "$files" | grep -qE '(^|/)test_[^/]*\.py$' || hold="${hold:-no test was added or changed}"
+          lines=$(git diff --numstat origin/main...HEAD | awk '{s+=$1+$2} END {print s+0}')
+          [ "$lines" -le 300 ] || hold="${hold:-the change is $lines lines (over 300)}"
+          {
+            echo "**Review by a second Claude:** $VERDICT"
+            echo
+            echo '<details><summary>Review</summary>'
+            echo
+            echo '```text'
+            tail -60 .fix/review.txt | sed 's/```/'"'''"'/g'
+            echo '```'
+            echo '</details>'
+          } > .fix/review_comment.md
+          gh pr comment "$URL" --body-file .fix/review_comment.md
+          if [ -z "$hold" ] && gh pr merge "$URL" --squash --delete-branch; then
+            # A merge by this workflow's token doesn't start other workflows,
+            # so the release is started by hand.
+            gh workflow run release-on-merge.yml -f note="$(cat .fix/release_note.txt)"
+            gh issue comment "$ISSUE" --body "Fix checked and merged; the release is building: $URL"
+            python tools/discord_reports.py notify "$ISSUE" "Fixed and released (checked by tests and a second review): $URL" || true
+          else
+            hold="${hold:-the merge failed (main moved on?)}"
+            gh pr comment "$URL" --body "Not merged automatically: $hold. Merge it yourself if it's good."
+            gh issue comment "$ISSUE" --body "Fix ready for review: $URL (not merged automatically: $hold)"
+            python tools/discord_reports.py notify "$ISSUE" "Fix ready for review: $URL" || true
+          fi
 
       - name: Explain why there's no PR
         if: steps.check.outputs.result != 'ok'

@@ -56,7 +56,7 @@ Settings and files next to the app:
 Bug reports:
 - `bug_report.py` + `bug_report_ui.py`: tester mode's Report a bug.
 - `tools/discord_reports.py`: Discord to issue.
-- `.github/workflows/claude-fix.yml`, `tools/claude_fix_prompt.md`: the fix run.
+- `.github/workflows/claude-fix.yml`, `tools/claude_fix_prompt.md`: the fix run. A second Claude reviews each fix (`tools/claude_review_prompt.md`); a SHIP from it, a changed test, under 300 lines and no screen-reading or click files means the workflow merges the PR and starts the release itself. Anything else waits for a human merge. The repo variable `AUTO_MERGE_FIXES=off` turns the automatic merge off.
 - `release-on-merge.yml`: a merged `auto-fix` PR becomes a release.
 - GitHub runs the 5-minute schedule only every few hours. On the developer's PC, the task "PTCGL Monitor bug reports" runs `tools/kick_bug_reports.pyw` every 5 minutes to start the workflow; the task uses a copy in `%USERPROFILE%\.ptcgl_monitor_dev`.
 
@@ -97,7 +97,7 @@ Releases:
   - Never restart it during a battle or while it adds a friend.
   - Never launch a second copy or a test install with a window on their PC.
   - Restarting a local install means stopping the `TCGLiveMonitor` and `OverlayUI` python processes, then `schtasks /run /tn PokemonTCGLiveMonitor_Watchdog`. The overlay imports `StatsUI` once, so UI changes need that restart.
-- **Pushing to `main` and releasing need the user's go-ahead each time.**
+- **Pushing to `main` and releasing need the user's go-ahead each time.** The one exception is the fix workflow's own reviewed merge, which the user asked for.
 - Release notes are written for players in plain words. They go under `## Unreleased` in the current `RELEASE_NOTES_v2.X.md`, and the next release moves them into its "What's new" section.
 
 ## In the bug-fix workflow (claude-fix.yml)
