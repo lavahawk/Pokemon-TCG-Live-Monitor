@@ -88,6 +88,12 @@ def labels_for(found, note):
     return ["bug-report", "needs-info"]
 
 
+def strip_player(text):
+    """Drops the " · player NAME" part of the diagnosis's first line
+    (also the garbled "Â· player" of 2.15.22 installs)."""
+    return re.sub(r"[ \t]*\S?·[ \t]*player\b[^\n]*", "", text)
+
+
 def _quote(text):
     return "\n".join("> " + line for line in text.strip().splitlines()) or "> (none)"
 
@@ -95,6 +101,8 @@ def _quote(text):
 def issue_for(message, attachment, files):
     # The tester's text can't carry a marker of its own (or hidden HTML).
     diagnosis = re.sub(r"<!--.*?-->|<!--", "", files.get("diagnosis.txt", ""), flags=re.S)
+    # The issue is public: the tester's in-game name stays in the zip.
+    diagnosis = strip_player(diagnosis)
     note = re.sub(r"<!--.*?-->|<!--", "", files.get("note.txt", ""), flags=re.S)
     try:
         info = json.loads(files.get("system.json", "{}"))

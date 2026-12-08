@@ -44,6 +44,14 @@ def test_no_note_titles_by_the_finding():
     assert "**Pressed at 2026-12-05 21:24:36 UTC-05:00**" in body and "Sent 2026-12-05 21:25:10." in body
 
 
+def test_the_player_name_stays_out_of_the_issue():
+    for line in ("Version 2.15.23 · Windows-10 · player Tester1", "Version 2.15.22 Â· Windows-10 Â· player Tester1"):
+        files = D.unpack(_zip({"diagnosis.txt": line + "\nGame window: 10x10\n\n* Auto-export kept retrying and gave up: 2 times\n"}))
+        _title, body, _labels = D.issue_for(MSG, ATT, files)
+        assert "Tester1" not in body and "· player" not in body
+        assert "Windows-10" in body and "Game window: 10x10" in body
+
+
 def test_setup_only_is_not_sent_to_claude():
     files = D.unpack(_zip({"diagnosis.txt": "v\n\n* Clicks blocked: the game runs as administrator: 3\n"
                                             "* Another program holds the clipboard: 2 times\n"}))

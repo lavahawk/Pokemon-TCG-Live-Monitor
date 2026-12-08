@@ -42,8 +42,12 @@ def log(text):
 
 
 def main():
-    busy = gh("run", "list", "-R", REPO, "-w", WORKFLOW, "-L", "5", "--json", "status", "--jq",
-              '[.[] | select(.status != "completed")] | length')
+    # Only a run from the last 15 minutes counts as busy: on 7 Dec 2026 a run
+    # sat "queued" for good (GitHub never started it, and it can't be
+    # cancelled), and counting it kept this from starting any run for a day.
+    busy = gh("run", "list", "-R", REPO, "-w", WORKFLOW, "-L", "5", "--json", "status,createdAt", "--jq",
+              '[.[] | select(.status != "completed" and '
+              '(.createdAt | fromdateiso8601) > (now - 900))] | length')
     if busy.returncode:
         log(f"gh run list failed: {busy.stderr.strip()[:200]}")
         return
