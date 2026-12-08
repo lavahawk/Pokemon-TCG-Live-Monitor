@@ -1,10 +1,11 @@
-# Pokemon TCG Live Monitor v2.15.23
+# Pokemon TCG Live Monitor v2.15.24
 
 ## Install
-Run **`PokemonTCGLiveMonitor-2.15.23-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
+Run **`PokemonTCGLiveMonitor-2.15.24-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
 
-## Unreleased
+## What's new in 2.15.24
 - **The battle log is saved when another window is in front.** If a browser or video had the focus when a battle ended, the app used to wait for you to click the game and then skip the export. Now it covers Continue, brings the game forward itself after 2 seconds and exports the log.
+- Bug reports no longer put your in-game name in the public issue.
 
 ## What's new in 2.15.23
 - **The opponent decklist and the friend prompt no longer flash.** Clicking the decklist (or the friend request prompt) made it jump behind other windows and back several times a second, and with the dashboard open the HUD flickered over it. They now stay put.
