@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import StatsUI as S  # noqa: E402
 
 NODE = shutil.which("node")
+S._limitless_log = lambda message: None   # no writes to the real Logs/
 
 BUTTONS = ["Check in", "Check-in", "CHECK IN", "Checkin", "Late check-in", "Confirm check-in", "Match check-in"]
 NOT_BUTTONS = [
@@ -57,6 +58,110 @@ def test_page_scripts_still_parse():
     assert "isCheckinAction(" in click
     for js in (scan, click):
         _run(f"new Function({json.dumps(js)}); console.log('ok')")
+
+
+class _FakeManager:
+    """Just what the check-in result and its confirmation touch."""
+    CHECKIN_CONFIRM_S = S.LimitlessDashboardManager.CHECKIN_CONFIRM_S
+    _handle_auto_checkin_result = S.LimitlessDashboardManager._handle_auto_checkin_result
+    _confirm_auto_checkin = S.LimitlessDashboardManager._confirm_auto_checkin
+
+    class _Signal:
+        def emit(self, *a):
+            pass
+
+    class _Timer:
+        def start(self, *a):
+            pass
+
+    class _Alert:
+        def __init__(self):
+            self.shown = []
+
+        def position_near_overlay(self, overlay):
+            pass
+
+        def show_message(self, text):
+            self.shown.append(text)
+
+    def __init__(self):
+        self.status_changed = self._Signal()
+        self.delayed_poll_timer = self._Timer()
+        self.alert = self._Alert()
+        self.notices = []
+        self._background_loaded_at = 0.0
+        self.last_status = ""
+
+    def _set_enrolled(self, enrolled):
+        pass
+
+    def _reload_after_checkin(self):
+        pass
+
+    def get_overlay(self):
+        return None
+
+    def _notify_match(self, url, title, sub, checked_in=False):
+        self.notices.append(title)
+
+
+CARD = "Weekly #12 Check in"
+BUTTON = {"id": "3", "text": "Check in", "href": "", "context": CARD}
+
+
+def _clicked(monkey_time):
+    m = _FakeManager()
+    S.QTimer.singleShot = lambda *a, **k: None   # no reload in the test
+    S.time.time = lambda: monkey_time[0]
+    m._handle_auto_checkin_result(True, CARD, BUTTON)
+    return m
+
+
+def test_click_then_login_page_is_not_announced():
+    # #11: clicked right after start-up, the next load was the login page.
+    real_time, real_shot = S.time.time, S.QTimer.singleShot
+    try:
+        now = [1000.0]
+        m = _clicked(now)
+        assert m.notices == []                       # nothing said at the click
+        m._confirm_auto_checkin({"loggedIn": True, "candidates": []})   # mid-reload scan
+        assert m.notices == []
+        now[0] += 5
+        m._background_loaded_at = now[0]
+        m._confirm_auto_checkin({"loggedIn": False, "url": "https://play.limitlesstcg.com/login", "candidates": []})
+        assert m.notices == [] and m._checkin_unconfirmed is None
+    finally:
+        S.time.time, S.QTimer.singleShot = real_time, real_shot
+
+
+def test_click_confirmed_after_reload():
+    real_time, real_shot = S.time.time, S.QTimer.singleShot
+    try:
+        now = [1000.0]
+        m = _clicked(now)
+        now[0] += 5
+        m._background_loaded_at = now[0]
+        m._confirm_auto_checkin({"loggedIn": True, "candidates": [dict(BUTTON)]})   # still there: wait
+        assert m.notices == []
+        m._confirm_auto_checkin({"loggedIn": True, "candidates": []})
+        assert m.notices == ["Checked in to the tournament"]
+        m._confirm_auto_checkin({"loggedIn": True, "candidates": []})
+        assert len(m.notices) == 1                   # once
+    finally:
+        S.time.time, S.QTimer.singleShot = real_time, real_shot
+
+
+def test_button_still_there_asks_to_check_in_by_hand():
+    real_time, real_shot = S.time.time, S.QTimer.singleShot
+    try:
+        now = [1000.0]
+        m = _clicked(now)
+        now[0] += m.CHECKIN_CONFIRM_S + 1
+        m._background_loaded_at = now[0]
+        m._confirm_auto_checkin({"loggedIn": True, "candidates": [dict(BUTTON)]})
+        assert m.notices == [] and m.alert.shown == [CARD]
+    finally:
+        S.time.time, S.QTimer.singleShot = real_time, real_shot
 
 
 if __name__ == "__main__":

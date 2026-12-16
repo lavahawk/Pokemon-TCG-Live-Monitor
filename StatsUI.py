@@ -1839,6 +1839,7 @@ class LimitlessDashboardManager(QObject):
             return
         self.authenticated = bool(result.get("loggedIn"))
         self.auth_state_changed.emit(self.authenticated)
+        self._confirm_auto_checkin(result)
         # Poll faster only while a match or check-in is actually live.
         self._set_enrolled(bool(result.get("activeMatchUrl")) or bool(result.get("candidates")))
 
@@ -2734,7 +2735,7 @@ class LimitlessDashboardManager(QObject):
         _play_limitless_notification_sound()
         self.background_page.runJavaScript(
             self._build_checkin_click_js(candidate),
-            lambda clicked, context=context: self._handle_auto_checkin_result(bool(clicked), context),
+            lambda clicked, context=context: self._handle_auto_checkin_result(bool(clicked), context, candidate),
         )
 
     def _attempt_match_checkin(self, url_text):
@@ -3100,14 +3101,20 @@ class LimitlessDashboardManager(QObject):
             except Exception:
                 pass
 
-    def _handle_auto_checkin_result(self, clicked, context):
+    # How long a dashboard check-in click may wait for a page that shows it.
+    CHECKIN_CONFIRM_S = 90
+
+    def _handle_auto_checkin_result(self, clicked, context, candidate=None):
         if clicked:
             self.last_status = "Auto Check-In clicked the Limitless dashboard."
             self.status_changed.emit(self.last_status)
             self._set_enrolled(True)
-            name = (context or "").split(" Check")[0].strip()[:60] or "Limitless"
-            self._notify_match("tournament:" + (context or ""), "Checked in to the tournament", name,
-                               checked_in=True)
+            # Announced only once a fresh load shows it (_confirm_auto_checkin):
+            # a click right after a PC start-up said "Checked in to the
+            # tournament" while the next load was Limitless's login page (#11).
+            candidate = candidate or {}
+            self._checkin_unconfirmed = {"at": time.time(), "context": context or "",
+                                         "text": candidate.get("text") or "", "href": candidate.get("href") or ""}
             self.delayed_poll_timer.start(3500)
             QTimer.singleShot(2000, self._reload_after_checkin)
             return
@@ -3116,6 +3123,41 @@ class LimitlessDashboardManager(QObject):
         overlay = self.get_overlay()
         self.alert.position_near_overlay(overlay)
         self.alert.show_message(context)
+
+    def _confirm_auto_checkin(self, result):
+        """After a dashboard check-in click: say "Checked in" only when a page
+        loaded after the click is logged in and no longer shows that button."""
+        pending = getattr(self, "_checkin_unconfirmed", None)
+        if not pending:
+            return
+        expired = time.time() - pending["at"] > self.CHECKIN_CONFIRM_S
+        # A scan mid-reload sees an empty page: no button and no login link.
+        if (self._background_loaded_at or 0) <= pending["at"] + 1:
+            if expired:
+                self._checkin_unconfirmed = None
+                _limitless_log("Auto Check-In not confirmed: the dashboard didn't reload after the click.")
+            return
+        if not result.get("loggedIn"):
+            self._checkin_unconfirmed = None
+            _limitless_log(f"Auto Check-In not confirmed: Limitless shows the login page "
+                           f"({(result.get('url') or '')[:120]}).")
+            return
+        still_there = any((c.get("text") or "") == pending["text"] and (c.get("href") or "") == pending["href"]
+                          for c in result.get("candidates") or [])
+        if still_there:
+            if expired:
+                self._checkin_unconfirmed = None
+                _limitless_log("Auto Check-In not confirmed: the Check in button is still on the dashboard.")
+                self.last_status = "Auto Check-In found a tournament but needs you to confirm manually."
+                self.status_changed.emit(self.last_status)
+                self.alert.position_near_overlay(self.get_overlay())
+                self.alert.show_message(pending["context"] or "A tournament on your Limitless dashboard is ready for check-in.")
+            return
+        self._checkin_unconfirmed = None
+        context = pending["context"]
+        _limitless_log("Auto Check-In confirmed: the Check in button is gone after a reload.")
+        name = context.split(" Check")[0].strip()[:60] or "Limitless"
+        self._notify_match("tournament:" + context, "Checked in to the tournament", name, checked_in=True)
 
     def perform_checkin_click(self):
         self.pending_visible_checkin = False
