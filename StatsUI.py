@@ -324,6 +324,22 @@ def _limitless_log(message):
             handle.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {message}\n")
     except Exception:
         pass
+
+# A Limitless check-in button: its own short text is the action. A card or
+# link that only mentions check-in ("Check-in opens at 10:00 AM") is not one:
+# matching any text with "check-in" in it clicked such a link and announced
+# "Checked in to the tournament" right after a PC start-up (#11, Dec 2026).
+CHECKIN_ACTION_JS = r"""
+const isCheckinAction = (text, href) => {
+    const t = (text || '').replace(/\s+/g, ' ').trim();
+    if (!t) return /check-?in/i.test(href || '');
+    if (t.length > 40) return false;
+    if (!/^(?:confirm\s+|late\s+|match\s+)?check[\s-]?in\b/i.test(t)) return false;
+    return !/\b(?:opens?|opening|closes?|closed|ended|starts?|required|at\s+\d|in\s+\d)\b/i.test(t);
+};
+"""
+
+
 BATTLE_MGMT_LIMIT = 50  # rows in Settings → Battle Database
 SETTINGS_TAB = "Settings"
 # Old tab names still in saved tab orders, restart notes and other windows' calls.
@@ -1722,6 +1738,7 @@ class LimitlessDashboardManager(QObject):
     def _checkin_scan_js(self):
         return """
             (() => {
+                /*CHECKIN_ACTION*/
                 const visible = (el) => {
                     if (!el) return false;
                     const style = window.getComputedStyle(el);
@@ -1738,7 +1755,7 @@ class LimitlessDashboardManager(QObject):
                     const text = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').replace(/\\s+/g, ' ').trim();
                     const href = el.href || el.getAttribute('href') || '';
                     if (!visible(el)) return;
-                    if (!checkinRe.test(text) && !checkinRe.test(href)) return;
+                    if (!isCheckinAction(text, href)) return;
                     el.setAttribute('data-tcglive-checkin-id', String(index));
                     let context = '';
                     const container = el.closest('article, section, .card, .event, .tournament, [class*="event"], [class*="tournament"], li, tr, .dashboard-card, main');
@@ -1794,7 +1811,7 @@ class LimitlessDashboardManager(QObject):
                     candidates
                 });
             })();
-        """
+        """.replace("/*CHECKIN_ACTION*/", CHECKIN_ACTION_JS)
 
     def poll_for_checkin(self):
         if not WEBENGINE_AVAILABLE or self.background_page is None:
@@ -1888,6 +1905,8 @@ class LimitlessDashboardManager(QObject):
         self._update_view_status(result.get("url", ""))
         self.checkin_state_changed.emit(candidate)
         if is_new:
+            _limitless_log(f"Check-in button: {(candidate.get('text') or '')[:60]!r} "
+                           f"{(candidate.get('href') or '')[:120]} on {(candidate.get('url') or '')[:120]}")
             context = candidate.get("context") or candidate.get("text") or "A tournament on your Limitless dashboard is ready for check-in."
             if self.auto_checkin_enabled:
                 self._attempt_auto_checkin(candidate, context)
@@ -2685,6 +2704,7 @@ class LimitlessDashboardManager(QObject):
     def _build_checkin_click_js(self, candidate):
         return f"""
             (() => {{
+                {CHECKIN_ACTION_JS}
                 const byId = document.querySelector('[data-tcglive-checkin-id="{candidate.get("id", "")}"]');
                 const visible = (el) => {{
                     if (!el) return false;
@@ -2695,7 +2715,8 @@ class LimitlessDashboardManager(QObject):
                 let target = byId;
                 if (!visible(target)) {{
                     target = Array.from(document.querySelectorAll('button, a, input[type="button"], input[type="submit"], div[role="button"]'))
-                        .find(el => /check[\\s-]?in/i.test((el.innerText || el.value || el.getAttribute('aria-label') || '') + ''));
+                        .find(el => visible(el) && isCheckinAction(el.innerText || el.value || el.getAttribute('aria-label') || '',
+                                                                   el.href || el.getAttribute('href') || ''));
                 }}
                 if (target) {{
                     target.click();

@@ -335,6 +335,34 @@ def test_stage_signals_on_synthetic_frames():
         assert not sig["counters"] and not sig["emotes"], height
 
 
+def test_fade_to_white_is_the_flash_not_the_board():
+    """#10: the fade into the white flash still matches the emote buttons
+    (the match ignores contrast) with the middle already white. That frame
+    used to count as the board, the flash check was skipped and Continue
+    stayed uncovered until BATTLE LOG showed."""
+    import numpy as np
+    import BattleState
+    for height in (720, 1136):
+        width = height * 16 // 9
+        rect = {"left": 0, "top": 0, "width": width, "height": height}
+        board = np.full((height, width, 3), 40, np.uint8)
+        tpl = BattleState._emotes_template(height)
+        x0, y0 = int(width * 0.02), int(height * 0.50)
+        board[y0:y0 + tpl.shape[0], x0:x0 + tpl.shape[1]] = np.dstack([tpl] * 3)
+        fading = (255 - (255 - board.astype(float)) * 0.05).astype(np.uint8)
+        sct = _FrameSct(fading)
+        signals = BattleState.battle_signals(rect, sct)
+        assert signals["emotes"] and BattleState.white_flash(rect, sct), height
+        white = lambda: BattleState.white_flash(rect, sct)
+        assert not B.board_hud(signals, battle_on=True, white=white), height
+        # before a battle the board decides alone (no flash to catch)
+        assert B.board_hud(signals, battle_on=False, white=white), height
+        # the plain board is still the board
+        board_sct = _FrameSct(board)
+        assert B.board_hud(BattleState.battle_signals(rect, board_sct), battle_on=True,
+                           white=lambda: BattleState.white_flash(rect, board_sct)), height
+
+
 def test_look_alike_memory_expires():
     import numpy as np
     crop = np.full((40, 120), 90, np.uint8)

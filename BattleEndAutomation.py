@@ -172,13 +172,20 @@ def white_flash_ends_battle(since_hud_s):
     return 0 <= since_hud_s <= WHITE_AFTER_HUD_S
 
 
-def board_hud(signals, battle_on):
+def board_hud(signals, battle_on, white=lambda: False):
     """The battle board without the gear. Red-over-blue prize counters also
     match the end screen and pre-battle screens (30 Nov 2026: a fake
     3-minute "battle" before the real one, then a concede question as it
     began), so they keep a battle the gear or emotes started going and
-    never start one."""
-    return bool(signals["emotes"] or (signals["counters"] and battle_on))
+    never start one.
+
+    white() is only asked when the board matched during a battle: the fade
+    into GG's white flash keeps matching the emote buttons (the template
+    match ignores contrast) after the middle is already white. Counted as
+    the board, that frame skipped the flash check and Continue went
+    uncovered for 6 s (#10, 8 Dec 2026)."""
+    on = bool(signals["emotes"] or (signals["counters"] and battle_on))
+    return on and not (battle_on and white())
 
 
 class BattleEndAutomation(threading.Thread):
@@ -395,7 +402,8 @@ class BattleEndAutomation(threading.Thread):
                         hud = True
                     else:
                         signals = battle_signals(rect, sct)
-                        hud = board_hud(signals, self._battle_since is not None)
+                        hud = board_hud(signals, self._battle_since is not None,
+                                        white=lambda: white_flash(rect, sct))
                         details = [f"{details[0]} {signals['details']}"]
                     now = time.time()
                     if now - last_prewarm >= PREWARM_EVERY_S:

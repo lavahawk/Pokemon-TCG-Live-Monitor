@@ -3,6 +3,10 @@
 ## Install
 Run **`PokemonTCGLiveMonitor-2.15.24-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
 
+## Unreleased
+- **Continue is covered sooner at the end of a battle.** The app sometimes missed the white flash before the end screen, so Continue stayed uncovered for a few seconds and a quick click skipped the battle log.
+- **Auto Check-In only clicks the real Check in button.** A tournament card that only mentioned check-in (like "Check-in opens at 10:00") could be clicked and reported as "Checked in to the tournament".
+
 ## What's new in 2.15.24
 - **The battle log is saved when another window is in front.** If a browser or video had the focus when a battle ended, the app used to wait for you to click the game and then skip the export. Now it covers Continue, brings the game forward itself after 2 seconds and exports the log.
 - Bug reports no longer put your in-game name in the public issue.
