@@ -1,7 +1,10 @@
-# Pokemon TCG Live Monitor v2.15.25
+# Pokemon TCG Live Monitor v2.15.26
 
 ## Install
-Run **`PokemonTCGLiveMonitor-2.15.25-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
+Run **`PokemonTCGLiveMonitor-2.15.26-Free-Setup.exe`**. Install over any 2.x version; your battles and settings are kept. If SmartScreen warns you, click **More info → Run anyway** (the installer isn't signed). Windows 10/11, 64-bit.
+
+## What's new in 2.15.26
+- "Checked in to the tournament" now only shows once Limitless shows you really are checked in, not just after the app clicked something.
 
 ## What's new in 2.15.25
 - **Continue is covered sooner at the end of a battle.** The app sometimes missed the white flash before the end screen, so Continue stayed uncovered for a few seconds and a quick click skipped the battle log.
