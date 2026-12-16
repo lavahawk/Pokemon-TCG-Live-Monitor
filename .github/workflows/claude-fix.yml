@@ -37,6 +37,9 @@ jobs:
     env:
       ISSUE: ${{ github.event.issue.number || inputs.issue }}
       PYTHONIOENCODING: utf-8
+      # The default model gave up on four reports in under a minute each
+      # (#5 #6 #7 #10, Dec 2026). Repo variable CLAUDE_FIX_MODEL overrides.
+      FIX_MODEL: ${{ vars.CLAUDE_FIX_MODEL || 'opus' }}
     defaults:
       run:
         shell: bash
@@ -89,12 +92,13 @@ jobs:
           {
             "includeCoAuthoredBy": false,
             "permissions": {
-              "deny": ["Edit(.github/**)", "Write(.github/**)", "Edit(installer/**)", "Write(installer/**)",
-                       "Edit(tools/**)", "Write(tools/**)", "Edit(version.py)", "WebFetch", "WebSearch"]
+              "deny": ["Edit(.github/**)", "Edit(installer/**)", "Edit(tools/**)", "Edit(version.py)",
+                       "WebFetch", "WebSearch"]
             }
           }
           EOF
           claude -p "$(cat tools/claude_fix_prompt.md)" \
+            --model "$FIX_MODEL" \
             --settings .fix/settings.json \
             --allowedTools "Read,Glob,Grep,Edit,Write,Bash(python run_tests.py*),Bash(python test_*),Bash(python bug_report.py diagnose*),Bash(git diff*),Bash(git status*),Bash(git log*)" \
             --max-turns 80 > .fix/claude.txt 2>&1 || echo "Claude exited with $?"
@@ -105,6 +109,9 @@ jobs:
         run: |
           git status --porcelain -- . ':!.fix' > .fix/changed.txt
           cat .fix/changed.txt
+          # Neither file: the run stopped before it finished (usage limit,
+          # API error, turns ran out). Not a finding: it's tried again (#11).
+          if [ ! -f .fix/summary.md ] && [ ! -f .fix/no_fix.md ]; then echo "result=error" >> "$GITHUB_OUTPUT"; exit 0; fi
           if [ ! -s .fix/changed.txt ] || [ ! -f .fix/summary.md ]; then echo "result=no_fix" >> "$GITHUB_OUTPUT"; exit 0; fi
           # Claude may not touch the workflows, installer, tools or version.
           if grep -E ' (\.github/|installer/|tools/|version\.py|RELEASE_NOTES)' .fix/changed.txt; then
@@ -164,6 +171,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           claude -p "$(cat tools/claude_review_prompt.md)" \
+            --model "$FIX_MODEL" \
             --settings .fix/settings.json \
             --allowedTools "Read,Glob,Grep,Bash(python run_tests.py*),Bash(python test_*),Bash(git diff*),Bash(git log*),Bash(git show*)" \
             --max-turns 60 > .fix/review.txt 2>&1 || echo "Review exited with $?"
@@ -228,12 +236,19 @@ jobs:
               no_fix)  echo "**No code change.** Claude's findings:"; echo; cat .fix/no_fix.md 2>/dev/null || tail -30 .fix/claude.txt ;;
               blocked) echo "**Not opened:** the change touched files Claude may not edit:"; echo '```'; cat .fix/changed.txt; echo '```' ;;
               tests)   echo "**Not opened:** tests that passed before fail with the change:"; echo '```'; cat .fix/new_failures.txt; echo '```' ;;
+              error)   echo "**The run stopped before it finished.** It starts again on its own in about an hour."; echo; echo '```text'; grep -v '^Permission deny rule' .fix/claude.txt | tail -5; echo '```' ;;
             esac
             echo
             echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           } > .fix/comment.md
           gh issue comment "$ISSUE" --body-file .fix/comment.md
-          gh issue edit "$ISSUE" --add-label needs-human || true
+          if [ "$RESULT" = "error" ]; then
+            # tools/discord_reports.py sync starts fix-retry issues again
+            # once they've been quiet for an hour (a usage limit resets).
+            gh issue edit "$ISSUE" --add-label fix-retry || true
+          else
+            gh issue edit "$ISSUE" --add-label needs-human --remove-label fix-retry || true
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()

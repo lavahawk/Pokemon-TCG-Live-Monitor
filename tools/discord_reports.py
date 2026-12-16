@@ -8,7 +8,7 @@ administrator, a clipboard manager, the game not in front) get the `setup`
 label; the rest get `auto-fix`, which starts the Claude fix workflow. Each
 report gets a reply in Discord with the issue link.
 
-  python tools/discord_reports.py sync              file new reports (needs gh)
+  python tools/discord_reports.py sync              file new reports, restart stopped fix runs (needs gh)
   python tools/discord_reports.py fetch MSG_ID DIR  download a report's zip and unpack it
   python tools/discord_reports.py notify ISSUE TEXT reply to that issue's report in Discord
 
@@ -166,9 +166,60 @@ def ensure_labels():
                               ("setup", "fbca04", "The tester's setup, not the code"),
                               ("needs-info", "c5def5", "No note and nothing found in the logs"),
                               ("needs-human", "b60205", "Claude made no PR: see its comment"),
-                              ("test-report", "ededed", "A note starting with 'test': no fix run")):
+                              ("test-report", "ededed", "A note starting with 'test': no fix run"),
+                              ("fix-retry", "d4c5f9", "The fix run stopped early: it starts again")):
         subprocess.run(["gh", "label", "create", name, "--color", color, "--description", desc],
                        capture_output=True, text=True)
+
+
+# A fix run that stops early (usage limit, API error) labels its issue
+# fix-retry. #11 sat as "No code change" after a 5-hour usage limit, with
+# nothing to start it again (Dec 2026).
+RETRY_AFTER_S = 3600
+MAX_RETRIES = 3
+STOPPED = "The run stopped before it finished"
+
+
+def _epoch(stamp):
+    from datetime import datetime
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+
+
+def retries_due(issues, now):
+    """(start again, give up) issue numbers among open fix-retry issues: due
+    once quiet for RETRY_AFTER_S; after MAX_RETRIES stopped runs, a human."""
+    due, give_up = [], []
+    for issue in issues:
+        if issue.get("state", "OPEN") != "OPEN":
+            continue
+        if "fix-retry" not in {label["name"] for label in issue.get("labels", [])}:
+            continue
+        if now - _epoch(issue["updatedAt"]) < RETRY_AFTER_S:
+            continue
+        stops = sum(STOPPED in (c.get("body") or "") for c in issue.get("comments", []))
+        (give_up if stops > MAX_RETRIES else due).append(issue["number"])
+    return due, give_up
+
+
+def retry_stopped_runs():
+    import time
+    out = _gh("issue", "list", "--label", "fix-retry", "--state", "open", "--limit", "50",
+              "--json", "number,state,labels,updatedAt,comments")
+    due, give_up = retries_due(json.loads(out or "[]"), time.time())
+    for number in due:
+        try:
+            _gh("issue", "edit", str(number), "--remove-label", "fix-retry")
+            _gh("workflow", "run", "claude-fix.yml", "-f", f"issue={number}")
+            print(f"#{number}: fix run started again")
+        except Exception as exc:
+            print(f"  (couldn't restart #{number}: {exc})")
+    for number in give_up:
+        try:
+            _gh("issue", "edit", str(number), "--remove-label", "fix-retry", "--add-label", "needs-human")
+            _gh("issue", "comment", str(number), "--body",
+                f"The fix run stopped early {MAX_RETRIES + 1} times; leaving it for a human.")
+        except Exception as exc:
+            print(f"  (couldn't hand #{number} over: {exc})")
 
 
 def sync():
@@ -203,6 +254,7 @@ def sync():
         except Exception as exc:
             print(f"  (couldn't reply in Discord: {exc})")
     print(f"{filed} new report(s) filed.")
+    retry_stopped_runs()
 
 
 def notify(issue, text):

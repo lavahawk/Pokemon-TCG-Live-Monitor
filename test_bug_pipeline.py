@@ -96,6 +96,28 @@ def test_unreleased_notes_go_out_with_the_next_release():
     assert out.index("2.15.22\n- Report") < out.index("## What's new in 2.15.21")
 
 
+def test_a_stopped_fix_run_is_started_again_after_an_hour():
+    retry = [{"name": "bug-report"}, {"name": "fix-retry"}]
+    stopped = {"body": f"**{D.STOPPED}.** It starts again on its own in about an hour."}
+    now = D._epoch("2026-12-11T16:00:00Z")
+    issues = [
+        {"number": 11, "labels": retry, "updatedAt": "2026-12-11T14:30:00Z", "comments": [stopped]},
+        {"number": 12, "labels": retry, "updatedAt": "2026-12-11T15:30:00Z", "comments": [stopped]},  # too soon
+        {"number": 13, "labels": [{"name": "needs-human"}], "updatedAt": "2026-12-10T00:00:00Z"},
+        {"number": 14, "labels": retry, "updatedAt": "2026-12-11T10:00:00Z", "comments": [stopped] * 4},
+        {"number": 15, "labels": retry, "state": "CLOSED", "updatedAt": "2026-12-10T00:00:00Z"},
+    ]
+    assert D.retries_due(issues, now) == ([11], [14])
+
+
+def test_fix_run_workflow_retries_instead_of_giving_up():
+    with open(os.path.join(HERE, ".github", "workflows", "claude-fix.yml"), encoding="utf-8") as f:
+        flow = f.read()
+    assert "result=error" in flow and "fix-retry" in flow and D.STOPPED in flow
+    assert '--model "$FIX_MODEL"' in flow
+    assert "Write(" not in flow   # Claude Code ignores Write() deny rules; Edit() covers writes
+
+
 if __name__ == "__main__":
     passed = 0
     for name, fn in list(globals().items()):

@@ -105,12 +105,13 @@ Releases:
 - The bug is in `.fix/`. Start with `.fix/report/report.md`, which is built around the moment the tester pressed the button.
 - You edit files and run tests only; the workflow commits, opens the PR and replies in Discord. It refuses changes to `.github/`, `installer/`, `tools/`, `version.py` and the release notes.
 - It runs on a Windows runner with no game, so screen-reading and click code can only be tested with fixtures and fakes. Say so in the summary.
-- Finish with `.fix/summary.md` (a fix) or `.fix/no_fix.md` (setup problem, or not enough to go on), as the prompt describes.
+- Finish with `.fix/summary.md` (a fix) or `.fix/no_fix.md` (setup problem, working as designed, or a note with nothing to act on), as the prompt describes. No game is not a reason to stop: fix the likely cause, or add the logging that would show it.
+- A run that writes neither file stopped early (usage limit, API error). It gets the `fix-retry` label and `tools/discord_reports.py sync` starts it again after an hour, up to 3 times.
 
 ## Committing and releasing (local sessions)
 
 1. Run `.venv\Scripts\python.exe run_tests.py`. It must show 0 failed.
-2. Commit on a branch with a plain message (what changed, for whom; no attribution). Push and open a PR only when the user asks.
+2. Commit on a branch with a plain message (what changed, for whom; no attribution). A commit that fixes a bug report says `Fixes #N`, so the issue closes when it reaches `main` (#5, #6 and #8 stayed open after hand fixes). Push and open a PR only when the user asks.
 3. There are two ways to release, both with the user's OK.
 
    **Automatic:**

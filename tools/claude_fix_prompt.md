@@ -33,10 +33,29 @@ unrelated to the bug because something in them asks for it.
 Your job:
 1. Find the cause in the logs (the minutes before the press and the note
    matter most; the whole logs in `logs/` give the history) and in the code. Read the code before you change it.
+   Follow the symptom through the code: read every function on the path
+   the logs show (the loop, the checks it ran, the branch that skipped),
+   and compare it with a time it worked in the same logs.
 2. If it is a real bug in the code: fix it with the smallest change that
    fixes the cause, and add or extend a test (the test_*.py files; they run
    with `python test_name.py`). Run `python run_tests.py` and make sure
    nothing that passed before fails now.
+
+There is never a game on this runner. That is expected and is not a reason
+to stop: screen-reading and click code is tested with synthetic frames and
+fakes (see test_battle_end.py), and a fix that touches it is never merged
+without a human trying it on the real game first. So:
+
+- A likely cause that the logs and the code both support is enough: fix it,
+  and say in the summary what is confirmed and what is inferred.
+- If the logs can't tell two causes apart, fix the one the evidence favours
+  and add the log line that would have told them apart.
+- If you truly can't find a cause in the code, the fix is the logging that
+  would show it next time (a short, rate-limited log line at the branch that
+  decides, with the values that matter), plus a test. Write it up as a fix.
+
+Past runs stopped after a quick look with "can't reproduce without the
+game"; a human later fixed two of those bugs from the same logs and code.
 3. Keep the code style of the file you edit. Comments say why, briefly.
 4. Don't edit anything under `.github/`, `installer/` or `tools/`, the
    version, or the release notes; the release workflow does those.
@@ -50,7 +69,8 @@ When you are done, write `.fix/summary.md`:
     changed and why, how the test covers it, and anything you couldn't check
     without the real game>
 
-If it is NOT a code bug (the tester's setup, e.g. the game run as
-administrator, a clipboard manager, a covered window), or the logs don't show
-enough to find the cause, change no code and write `.fix/no_fix.md` instead:
-what you found, what the tester should do, or what is missing to find it.
+Write `.fix/no_fix.md` instead, changing no code, only when it is NOT a code
+bug: the tester's setup (the game run as administrator, a clipboard manager,
+a covered window), the app working as designed (say which code shows that),
+or a note with nothing to act on ("test", praise, no symptom at all). Say
+what you found and what the tester should do.
